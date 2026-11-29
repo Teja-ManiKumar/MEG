@@ -71,43 +71,86 @@ fn kill_tree(pid: u32) {
 
 #[cfg(unix)]
 fn kill_tree(pid: u32) {
-    let _ = Command::new("kill")
-        .args(["-9", &format!("-{pid}")]) // negative pid = whole process group
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    // Guard against pid 0 (caller's process group) and pid 1 (container init / kill(-1) broadcast).
+    if pid <= 1 {
+        return;
+    }
+    extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    if let Ok(pgid) = i32::try_from(pid) {
+        unsafe {
+            let _ = kill(-pgid, 9);
+        }
+    }
 }
 
-fn bounded_output<R: Read>(mut reader: R) -> String {
-    let mut head = Vec::new();
-    let mut tail = std::collections::VecDeque::new();
-    let mut total = 0usize;
-    let mut chunk = [0u8; 8192];
-    while let Ok(n) = reader.read(&mut chunk) {
-        if n == 0 {
-            break;
+struct PipeBuffer {
+    head: Vec<u8>,
+    tail: std::collections::VecDeque<u8>,
+    total: usize,
+}
+
+impl PipeBuffer {
+    fn format(&self) -> String {
+        let mut out = String::from_utf8_lossy(&self.head).into_owned();
+        let hidden = self.total.saturating_sub(self.head.len() + self.tail.len());
+        if hidden > 0 {
+            out.push_str(&format!("\n...[truncated {hidden} bytes]...\n"));
         }
-        for byte in &chunk[..n] {
-            total += 1;
-            if head.len() < HEAD {
-                head.push(*byte);
-            } else {
-                tail.push_back(*byte);
-                if tail.len() > TAIL {
-                    tail.pop_front();
+        out.push_str(&String::from_utf8_lossy(
+            &self.tail.iter().copied().collect::<Vec<_>>(),
+        ));
+        out
+    }
+}
+
+struct PipeCapture {
+    buf: std::sync::Arc<std::sync::Mutex<PipeBuffer>>,
+    done: std::sync::mpsc::Receiver<()>,
+}
+
+impl PipeCapture {
+    fn spawn<R: Read + Send + 'static>(mut reader: R) -> Self {
+        let buf = std::sync::Arc::new(std::sync::Mutex::new(PipeBuffer {
+            head: Vec::new(),
+            tail: std::collections::VecDeque::new(),
+            total: 0,
+        }));
+        let buf_bg = std::sync::Arc::clone(&buf);
+        let (tx, done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut chunk = [0u8; 8192];
+            while let Ok(n) = reader.read(&mut chunk) {
+                if n == 0 {
+                    break;
+                }
+                if let Ok(mut guard) = buf_bg.lock() {
+                    for &byte in &chunk[..n] {
+                        guard.total += 1;
+                        if guard.head.len() < HEAD {
+                            guard.head.push(byte);
+                        } else {
+                            guard.tail.push_back(byte);
+                            if guard.tail.len() > TAIL {
+                                guard.tail.pop_front();
+                            }
+                        }
+                    }
                 }
             }
-        }
+            let _ = tx.send(());
+        });
+        Self { buf, done }
     }
-    let mut out = String::from_utf8_lossy(&head).into_owned();
-    let hidden = total.saturating_sub(head.len() + tail.len());
-    if hidden > 0 {
-        out.push_str(&format!("\n...[truncated {hidden} bytes]...\n"));
+
+    fn finish(self, grace: Duration) -> String {
+        let _ = self.done.recv_timeout(grace);
+        self.buf
+            .lock()
+            .map(|guard| guard.format())
+            .unwrap_or_default()
     }
-    out.push_str(&String::from_utf8_lossy(
-        &tail.into_iter().collect::<Vec<_>>(),
-    ));
-    out
 }
 
 #[cfg(windows)]
@@ -313,14 +356,8 @@ pub fn run_cancellable(
     };
     // Drain pipes while the process is running; waiting first deadlocks when
     // output fills a Windows pipe buffer. Readers retain bounded head/tail data.
-    let stdout = child
-        .stdout
-        .take()
-        .map(|pipe| std::thread::spawn(move || bounded_output(pipe)));
-    let stderr = child
-        .stderr
-        .take()
-        .map(|pipe| std::thread::spawn(move || bounded_output(pipe)));
+    let stdout = child.stdout.take().map(PipeCapture::spawn);
+    let stderr = child.stderr.take().map(PipeCapture::spawn);
     let deadline = Instant::now() + Duration::from_secs(timeout_secs);
     let mut interrupted = None;
     let status = loop {
@@ -340,10 +377,13 @@ pub fn run_cancellable(
     };
     #[cfg(windows)]
     drop(job); // Also closes any surviving descendant's inherited pipe handles.
-    #[cfg(unix)]
-    kill_tree(pid);
-    let stdout = stdout.and_then(|t| t.join().ok()).unwrap_or_default();
-    let stderr = stderr.and_then(|t| t.join().ok()).unwrap_or_default();
+    let drain_grace = if interrupted.is_some() {
+        Duration::from_secs(2)
+    } else {
+        Duration::from_millis(500)
+    };
+    let stdout = stdout.map(|c| c.finish(drain_grace)).unwrap_or_default();
+    let stderr = stderr.map(|c| c.finish(drain_grace)).unwrap_or_default();
     let mut body = if stderr.is_empty() {
         stdout
     } else {
@@ -385,11 +425,7 @@ mod tests {
     #[test]
     fn simple_command_captures_output() {
         let ws = tempdir();
-        let script = if cfg!(windows) {
-            "echo hello-meg"
-        } else {
-            "echo hello-meg"
-        };
+        let script = "echo hello-meg";
         let out = run(&ws, &json!({"command": script, "timeout_seconds": 10})).unwrap();
         assert!(out.contains("hello-meg"), "{out}");
         assert!(out.contains("exit code: 0"));

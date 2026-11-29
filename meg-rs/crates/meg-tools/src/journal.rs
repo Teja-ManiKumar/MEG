@@ -286,12 +286,38 @@ pub fn side_git_snapshot(workspace: &Path, label: &str) -> Result<String> {
             );
         }
     }
-    // Stage workspace files excluding .git and .meg.
-    run_side_git(
-        &git_dir,
-        workspace,
-        &["add", "-A", "--", ".", ":(exclude).git", ":(exclude).meg", ":(exclude).loop", ":(exclude)target", ":(exclude)node_modules", ":(exclude).venv", ":(exclude)venv", ":(exclude)__pycache__", ":(exclude)dist", ":(exclude)build", ":(exclude).env", ":(exclude).env.*", ":(exclude)*.pem", ":(exclude)*.key"],
-    )?;
+    // Stage workspace files excluding .git, .meg, build dirs, secrets, and >16 MiB blobs.
+    const MAX_SNAPSHOT_FILE_BYTES: u64 = 16 * 1024 * 1024;
+    let mut dynamic_excludes: Vec<String> = Vec::new();
+    for entry in walkdir::WalkDir::new(workspace)
+        .into_iter()
+        .filter_entry(|e| !crate::fs_tools::is_ignored(e))
+        .filter_map(|e| e.ok())
+    {
+        if entry.file_type().is_file()
+            && entry.metadata().map(|m| m.len()).unwrap_or(0) > MAX_SNAPSHOT_FILE_BYTES
+        {
+            let rel = entry
+                .path()
+                .strip_prefix(workspace)
+                .unwrap_or(entry.path())
+                .to_string_lossy()
+                .replace('\\', "/");
+            dynamic_excludes.push(format!(":(exclude){rel}"));
+        }
+    }
+    let mut add_args: Vec<&str> = vec![
+        "add", "-A", "--", ".",
+        ":(exclude).git", ":(exclude).meg", ":(exclude).loop",
+        ":(exclude)target", ":(exclude)node_modules", ":(exclude).venv",
+        ":(exclude)venv", ":(exclude)__pycache__", ":(exclude)dist",
+        ":(exclude)build", ":(exclude).env", ":(exclude).env.*",
+        ":(exclude)*.pem", ":(exclude)*.key",
+    ];
+    for ex in &dynamic_excludes {
+        add_args.push(ex.as_str());
+    }
+    run_side_git(&git_dir, workspace, &add_args)?;
     let tree = run_side_git(&git_dir, workspace, &["write-tree"])?;
     let parent = run_side_git(&git_dir, workspace, &["rev-parse", "--verify", "HEAD"]).ok();
     if let Some(ref p) = parent {

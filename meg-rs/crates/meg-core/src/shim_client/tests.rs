@@ -52,7 +52,8 @@ mod protocol_regressions {
             )
             .mount(&server)
             .await;
-        let client = ShimClient::with(format!("{}/v1", server.uri()), "fixture".into());
+        let mut client = ShimClient::with(format!("{}/v1", server.uri()), "fixture".into());
+        client.max_retries = 0;
         let error = client
             .chat_stream(
                 &[crate::ChatMessage {

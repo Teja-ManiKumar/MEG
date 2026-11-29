@@ -1488,9 +1488,11 @@ mod tests {
         std::fs::create_dir_all(&ws).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
 
-        let mut policy = PermissionPolicy::default();
-        policy.sandbox = SandboxMode::Strict;
-        policy.allow_network = false;
+        let policy = PermissionPolicy {
+            sandbox: SandboxMode::Strict,
+            allow_network: false,
+            ..Default::default()
+        };
         let cancel = std::sync::atomic::AtomicBool::new(false);
 
         unsafe {

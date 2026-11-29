@@ -167,7 +167,7 @@ impl ShimClient {
     pub fn with(base_url: String, model: String) -> Self {
         Self {
             http: reqwest::Client::builder()
-                .connect_timeout(std::time::Duration::from_secs(5))
+                .connect_timeout(std::time::Duration::from_secs(20))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("HTTP client initialization"),
@@ -178,9 +178,9 @@ impl ShimClient {
             tools: Vec::new(),
             dynamic_tools: std::sync::Mutex::new(Vec::new()),
             prompt_caching: false,
-            max_retries: 2,
-            base_retry_ms: 500,
-            max_retry_delay_secs: 10,
+            max_retries: 8,
+            base_retry_ms: 1500,
+            max_retry_delay_secs: 60,
             tools_rejected: AtomicBool::new(false),
             api_key: std::env::var("MEG_TUI_API_KEY")
                 .ok()
@@ -560,19 +560,19 @@ impl ShimClient {
             let send_fut = self
                 .request(reqwest::Method::POST, &endpoint_path)
                 .json(&body)
-                .timeout(std::time::Duration::from_secs(180))
                 .send();
+            let send_timed = tokio::time::timeout(std::time::Duration::from_secs(180), send_fut);
             let send_result = match cancel {
                 Some(tok) => tokio::select! {
-                    r = send_fut => r,
+                    r = send_timed => r,
                     _ = tok.cancelled() => anyhow::bail!("Run cancelled"),
                 },
-                None => send_fut.await,
+                None => send_timed.await,
             };
 
             let resp = match send_result {
-                Ok(r) => r,
-                Err(err) => {
+                Ok(Ok(r)) => r,
+                Ok(Err(err)) => {
                     if attempt < self.max_retries && (err.is_timeout() || err.is_connect()) {
                         let delay = backoff_delay(self.base_retry_ms, attempt, self.max_retry_delay_secs);
                         attempt += 1;
@@ -580,6 +580,15 @@ impl ShimClient {
                         continue;
                     }
                     return Err(err.into());
+                }
+                Err(_) => {
+                    if attempt < self.max_retries {
+                        let delay = backoff_delay(self.base_retry_ms, attempt, self.max_retry_delay_secs);
+                        attempt += 1;
+                        sleep_cancellable(delay, cancel).await?;
+                        continue;
+                    }
+                    anyhow::bail!("Model endpoint timed out waiting for response headers after 180 seconds");
                 }
             };
 
@@ -634,22 +643,19 @@ impl ShimClient {
             // Transient 429 / 5xx retry with Retry-After and cap.
             let retryable = code == 429 || matches!(code, 500 | 502 | 503 | 504);
             if retryable && attempt < self.max_retries {
-                let wait = match retry_after {
-                    Some(secs) if secs <= self.max_retry_delay_secs => {
-                        Some(std::time::Duration::from_secs(secs))
+                let delay = match retry_after {
+                    Some(secs) => {
+                        std::time::Duration::from_secs(secs.min(self.max_retry_delay_secs))
                     }
-                    Some(_) => None, // Retry-After exceeds cap -> surface immediately
-                    None => Some(backoff_delay(
+                    None => backoff_delay(
                         self.base_retry_ms,
                         attempt,
                         self.max_retry_delay_secs,
-                    )),
+                    ),
                 };
-                if let Some(delay) = wait {
-                    attempt += 1;
-                    sleep_cancellable(delay, cancel).await?;
-                    continue;
-                }
+                attempt += 1;
+                sleep_cancellable(delay, cancel).await?;
+                continue;
             }
 
             let detail = match code {
@@ -692,7 +698,7 @@ impl ShimClient {
             let mut total = 0usize;
             while !done {
                 let next_fut =
-                    tokio::time::timeout(std::time::Duration::from_secs(30), stream.next());
+                    tokio::time::timeout(std::time::Duration::from_secs(120), stream.next());
                 let chunk = match cancel {
                     Some(tok) => tokio::select! {
                         r = next_fut => r,
@@ -700,7 +706,7 @@ impl ShimClient {
                     },
                     None => next_fut.await,
                 }
-                .map_err(|_| anyhow::anyhow!("No model data received for 30 seconds"))?;
+                .map_err(|_| anyhow::anyhow!("No model data received for 120 seconds"))?;
                 let Some(chunk) = chunk else {
                     break;
                 };

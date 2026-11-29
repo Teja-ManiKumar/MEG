@@ -804,6 +804,28 @@ fn strip_quoted_strings(line: &str) -> String {
     }
     out
 }
+fn is_stub_todo_comment(line: &str) -> bool {
+    let Some(rest) = line
+        .split_once("TODO:")
+        .or_else(|| line.split_once("FIXME:"))
+        .map(|(_, after)| after.trim().to_ascii_lowercase())
+    else {
+        return false;
+    };
+    rest.is_empty()
+        || rest.starts_with("implement")
+        || rest.starts_with("fill")
+        || rest.starts_with("complete")
+        || rest.starts_with("finish")
+        || rest.starts_with("replace")
+        || rest.starts_with("stub")
+        || rest.starts_with("placeholder")
+        || rest.starts_with("add ")
+        || rest.starts_with("wire ")
+        || rest.starts_with("write ")
+        || rest.starts_with("fix ")
+}
+
 pub fn scan_anti_stub_and_false_zero(path: &std::path::Path, content: &str) -> Vec<String> {
     let ext = path
         .extension()
@@ -828,8 +850,7 @@ pub fn scan_anti_stub_and_false_zero(path: &std::path::Path, content: &str) -> V
             || code_no_strings.contains("unimplemented!(")
             || code_no_strings.contains("NotImplementedError")
             || trimmed.contains("501 Not Implemented")
-            || code_no_strings.contains("TODO:")
-            || code_no_strings.contains("FIXME:")
+            || is_stub_todo_comment(&code_no_strings)
         {
             findings.push(format!(
                 "{name}:{line_no}: stub/placeholder detected (`{trimmed}`). [REMEDIATION FIX] Replace with complete working logic."

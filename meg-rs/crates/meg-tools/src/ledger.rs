@@ -125,6 +125,8 @@ pub fn export_otel_spans(spans: &[OtelSpan]) -> Value {
 }
 
 /// Compute a deterministic SHA-256 tree hash across tracked workspace files (excluding `.git`, `.meg`, `target`, `node_modules`).
+const MAX_TREE_HASH_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
 pub fn compute_workspace_tree_hash(workspace: &Path) -> Result<String> {
     let mut entries: Vec<(String, String)> = Vec::new();
     for entry in walkdir::WalkDir::new(workspace)
@@ -140,8 +142,14 @@ pub fn compute_workspace_tree_hash(workspace: &Path) -> Result<String> {
                 .unwrap_or(entry.path())
                 .to_string_lossy()
                 .replace('\\', "/");
-            let bytes = std::fs::read(entry.path())?;
-            entries.push((rel, sha256_hex(&bytes)));
+            let file_len = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let digest = if file_len > MAX_TREE_HASH_FILE_BYTES {
+                sha256_hex(format!("large:{file_len}").as_bytes())
+            } else {
+                let bytes = std::fs::read(entry.path())?;
+                sha256_hex(&bytes)
+            };
+            entries.push((rel, digest));
         }
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));

@@ -1,0 +1,117 @@
+"""Harbor 0.23.0 custom agent adapter for the pure-Rust static MEG single binary."""
+
+import itertools
+import json
+import os
+import shlex
+from pathlib import Path
+from typing import override
+
+from harbor.agents.installed.base import BaseInstalledAgent
+from harbor.environments.base import BaseEnvironment
+from harbor.models.agent.context import AgentContext
+
+_KEY_COUNTER = itertools.count()
+
+
+def _select_api_key() -> str:
+    raw = os.environ.get("MEG_TUI_API_KEYS", "")
+    keys = [k.strip() for k in raw.split(",") if k.strip()]
+    if keys:
+        return keys[next(_KEY_COUNTER) % len(keys)]
+    return os.environ.get("MEG_TUI_API_KEY", "")
+
+
+class MegAgent(BaseInstalledAgent):
+    """Runs the standalone pure-Rust static `meg` Linux binary inside Harbor containers."""
+
+    @staticmethod
+    @override
+    def name() -> str:
+        return "meg"
+
+    @override
+    def get_version_command(self) -> str | None:
+        return "/usr/local/bin/meg --version"
+
+    @override
+    async def install(self, environment: BaseEnvironment) -> None:
+        local_bin = Path(
+            os.environ.get(
+                "MEG_LINUX_BIN",
+                str(Path.home() / ".cache" / "meg" / "meg-linux"),
+            )
+        )
+        if local_bin.is_file():
+            await environment.upload_file(local_bin, "/usr/local/bin/meg")
+            await environment.exec(
+                command="chmod +x /usr/local/bin/meg",
+                user="root",
+            )
+        else:
+            await environment.exec(
+                command=(
+                    "curl -fsSL "
+                    "https://github.com/god88844-hub/MEG/releases/download/v0.2.0/meg-x86_64-unknown-linux-gnu "
+                    "-o /usr/local/bin/meg && chmod +x /usr/local/bin/meg"
+                ),
+                user="root",
+            )
+
+    @override
+    async def run(
+        self,
+        instruction: str,
+        environment: BaseEnvironment,
+        context: AgentContext,
+    ) -> None:
+        base_url = os.environ.get(
+            "MEG_TUI_BASE_URL", "https://integrate.api.nvidia.com/v1"
+        )
+        api_key = _select_api_key()
+        model = self.model_name or os.environ.get(
+            "MEG_TUI_MODEL", "nvidia/nemotron-3-ultra-550b-a55b"
+        )
+        max_steps = os.environ.get("MEG_MAX_STEPS", "100")
+
+        env = {
+            "MEG_TUI_BASE_URL": base_url,
+            "MEG_TUI_API_KEY": api_key,
+            "MEG_TUI_MODEL": model,
+            "MEG_MAX_STEPS": max_steps,
+            "MEG_CONFIG_DIR": "/tmp/meg-config",
+        }
+
+        # Preserve any pre-existing .meg dir, run meg, archive .meg state to /logs/agent, and keep workspace clean.
+        cmd = (
+            "HAD_MEG=0; [ -e .meg ] && HAD_MEG=1; "
+            f"/usr/local/bin/meg run --json -m {shlex.quote(model)} "
+            f"-- {shlex.quote(instruction)} "
+            "> /logs/agent/meg_stdout.json 2> /logs/agent/meg_stderr.log; "
+            "RC=$?; "
+            'if [ "$HAD_MEG" = "0" ] && [ -d .meg ]; then '
+            "mkdir -p /logs/agent/meg-state && cp -r .meg/. /logs/agent/meg-state/ 2>/dev/null || true; "
+            "rm -rf .meg; "
+            "fi; "
+            "exit $RC"
+        )
+        res = await environment.exec(command=cmd, env=env)
+        context.metadata = {
+            "meg_exit_code": res.return_code,
+            "meg_model": model,
+        }
+
+    @override
+    def populate_context_post_run(self, context: AgentContext) -> None:
+        stdout_path = self.logs_dir / "meg_stdout.json"
+        if not stdout_path.is_file():
+            return
+        try:
+            data = json.loads(stdout_path.read_text(encoding="utf-8", errors="replace"))
+        except Exception:
+            return
+        meta = dict(context.metadata or {})
+        for key in ("status", "turns", "planner_turns", "executor_turns", "ok", "exit_code"):
+            if key in data:
+                meta[f"meg_{key}"] = data[key]
+        context.metadata = meta
