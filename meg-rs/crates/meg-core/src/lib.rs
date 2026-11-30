@@ -398,8 +398,12 @@ pub async fn run_loop_with_config(
     let mut consecutive_same_call = 0usize;
     let mut consecutive_same_fail = 0usize;
 
+    let trace_file = std::env::var("MEG_TRACE_FILE")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
     let mut dead_ends: Vec<String> = Vec::new();
     for step in 0..config.max_steps {
+        let step_t0 = std::time::Instant::now();
         if engine.is_cancelled() {
             anyhow::bail!("Run cancelled");
         }
@@ -418,12 +422,55 @@ pub async fn run_loop_with_config(
                 ),
             });
         }
+        let transcript_chars: usize = messages.iter().map(|m| m.content.len()).sum();
         let raw = engine.generate(&messages).await?;
+        let gen_ms = step_t0.elapsed().as_millis() as u64;
         if raw.trim().is_empty() {
+            append_trace(
+                trace_file.as_deref(),
+                serde_json::json!({
+                    "ev": "empty_reply",
+                    "step": step,
+                    "gen_ms": gen_ms,
+                    "msgs": messages.len(),
+                    "chars": transcript_chars,
+                }),
+            );
             anyhow::bail!("Model returned an empty response");
         }
         let action =
             parse_model_output(&raw).unwrap_or_else(|| Action::Unknown(Value::String(raw.clone())));
+        if trace_file.is_some() {
+            let (kind, detail) = match &action {
+                Action::Final { answer, .. } => ("final", preview_chars(answer, 160)),
+                Action::Tool { tool, args, .. } => (
+                    "tool",
+                    format!("{tool} {}", preview_chars(&args.to_string(), 140)),
+                ),
+                Action::Batch { calls, .. } => {
+                    let native_mode = crate::shim_client::extract_native_tool_calls(&raw).is_some();
+                    let summary = calls
+                        .iter()
+                        .map(|(t, a)| format!("{t}({})", preview_chars(&a.to_string(), 80)))
+                        .collect::<Vec<_>>()
+                        .join(" ; ");
+                    (if native_mode { "native_batch" } else { "text_batch" }, summary)
+                }
+                Action::Unknown(_) => ("unknown", preview_chars(&raw, 180)),
+            };
+            append_trace(
+                trace_file.as_deref(),
+                serde_json::json!({
+                    "ev": "reply",
+                    "step": step,
+                    "gen_ms": gen_ms,
+                    "msgs": messages.len(),
+                    "chars": transcript_chars,
+                    "kind": kind,
+                    "detail": detail,
+                }),
+            );
+        }
         match action {
             Action::Final { answer, .. } => {
                 if let Some(verdict) =
@@ -520,6 +567,92 @@ pub async fn run_loop_with_config(
                 if let Some(nudge) = doom {
                     observation.push_str(&nudge);
                 }
+                if tool == "finish" && ok {
+                    append_trace(
+                        trace_file.as_deref(),
+                        serde_json::json!({
+                            "ev": "tool_done",
+                            "step": step,
+                            "exec_ms": step_t0.elapsed().as_millis() as u64,
+                            "tool": tool,
+                            "ok": ok,
+                            "obs_len": raw_obs.len(),
+                            "obs": preview_chars(&raw_obs, 180),
+                        }),
+                    );
+                    if let Some(verdict) =
+                        check_finish_gate(config, started, step as u64, finish_reprompt_count)
+                    {
+                        if let Some(reprompt) = verdict.reprompt {
+                            finish_reprompt_count += 1;
+                            messages.push(ChatMessage {
+                                role: "assistant".into(),
+                                content: raw.clone(),
+                            });
+                            messages.push(ChatMessage {
+                                role: "user".into(),
+                                content: reprompt,
+                            });
+                            outcomes.push(TurnOutcome {
+                                action: Action::Final {
+                                    thought: String::new(),
+                                    answer: raw_obs,
+                                },
+                                observation: Some(verdict.detail),
+                                ok: false,
+                            });
+                            continue;
+                        }
+                        outcomes.push(TurnOutcome {
+                            action: Action::Final {
+                                thought: String::new(),
+                                answer: raw_obs,
+                            },
+                            observation: Some(verdict.detail),
+                            ok: false,
+                        });
+                        return Ok((outcomes, None));
+                    }
+                    if verify_withholds_used < 1 {
+                        if let Some(feedback) = engine.verify_before_finish(&raw_obs).await? {
+                            verify_withholds_used += 1;
+                            messages.push(ChatMessage {
+                                role: "assistant".into(),
+                                content: raw.clone(),
+                            });
+                            messages.push(ChatMessage {
+                                role: "user".into(),
+                                content: feedback.clone(),
+                            });
+                            outcomes.push(TurnOutcome {
+                                action: Action::Final {
+                                    thought: String::new(),
+                                    answer: raw_obs,
+                                },
+                                observation: Some(feedback),
+                                ok: false,
+                            });
+                            continue;
+                        }
+                    }
+                    append_trace(
+                        trace_file.as_deref(),
+                        serde_json::json!({
+                            "ev": "finish_accepted",
+                            "step": step,
+                            "answer": preview_chars(&raw_obs, 180),
+                        }),
+                    );
+                    outcomes.push(TurnOutcome {
+                        action: Action::Final {
+                            thought: String::new(),
+                            answer: raw_obs.clone(),
+                        },
+                        observation: None,
+                        ok: true,
+                    });
+                    return Ok((outcomes, Some(raw_obs)));
+                }
                 messages.push(ChatMessage {
                     role: "assistant".into(),
                     content: raw.clone(),
@@ -528,6 +661,18 @@ pub async fn run_loop_with_config(
                     role: "user".into(),
                     content: format!("Observation: {observation}\n\nContinue the original goal. Your final answer must return the requested result in its requested format, rather than describing that a tool ran."),
                 });
+                append_trace(
+                    trace_file.as_deref(),
+                    serde_json::json!({
+                        "ev": "tool_done",
+                        "step": step,
+                        "exec_ms": step_t0.elapsed().as_millis() as u64,
+                        "tool": tool,
+                        "ok": ok,
+                        "obs_len": raw_obs.len(),
+                        "obs": preview_chars(&raw_obs, 180),
+                    }),
+                );
                 outcomes.push(TurnOutcome {
                     action: Action::Tool {
                         thought: String::new(),
@@ -600,10 +745,149 @@ pub async fn run_loop_with_config(
                 for ((tool, _), (_, obs)) in calls.iter().zip(per_call_results.iter()) {
                     collected.push_str(&format!("[{tool}] {obs}\n"));
                 }
+                if trace_file.is_some() {
+                    let results_summary: Vec<Value> = calls
+                        .iter()
+                        .zip(per_call_results.iter())
+                        .map(|((t, _), (c_ok, obs))| {
+                            serde_json::json!({
+                                "tool": t,
+                                "ok": c_ok,
+                                "len": obs.len(),
+                                "obs": preview_chars(obs, 140),
+                            })
+                        })
+                        .collect();
+                    append_trace(
+                        trace_file.as_deref(),
+                        serde_json::json!({
+                            "ev": "batch_done",
+                            "step": step,
+                            "exec_ms": step_t0.elapsed().as_millis() as u64,
+                            "ok": ok,
+                            "doom": doom.is_some(),
+                            "results": results_summary,
+                        }),
+                    );
+                }
                 let mut collected =
                     crate::truncate::truncate_observation(&collected, config.observation_char_limit);
                 if let Some(ref nudge) = doom {
                     collected.push_str(nudge);
+                }
+
+                if ok {
+                    if let Some(fin_idx) = calls
+                        .iter()
+                        .zip(per_call_results.iter())
+                        .position(|((tool, _), (c_ok, _))| tool == "finish" && *c_ok)
+                    {
+                        let answer = per_call_results[fin_idx].1.clone();
+                        let mut withhold_msg: Option<String> = None;
+                        let mut terminal_deny: Option<String> = None;
+                        if let Some(verdict) =
+                            check_finish_gate(config, started, step as u64, finish_reprompt_count)
+                        {
+                            if let Some(reprompt) = verdict.reprompt {
+                                finish_reprompt_count += 1;
+                                withhold_msg = Some(reprompt);
+                            } else {
+                                terminal_deny = Some(verdict.detail);
+                            }
+                        } else if verify_withholds_used < 1 {
+                            if let Some(feedback) = engine.verify_before_finish(&answer).await? {
+                                verify_withholds_used += 1;
+                                withhold_msg = Some(feedback);
+                            }
+                        }
+                        if let Some(detail) = terminal_deny {
+                            append_trace(
+                                trace_file.as_deref(),
+                                serde_json::json!({
+                                    "ev": "finish_denied",
+                                    "step": step,
+                                    "detail": preview_chars(&detail, 180),
+                                }),
+                            );
+                            outcomes.push(TurnOutcome {
+                                action: Action::Final {
+                                    thought: String::new(),
+                                    answer,
+                                },
+                                observation: Some(detail),
+                                ok: false,
+                            });
+                            return Ok((outcomes, None));
+                        }
+                        if let Some(feedback) = withhold_msg {
+                            append_trace(
+                                trace_file.as_deref(),
+                                serde_json::json!({
+                                    "ev": "finish_withheld",
+                                    "step": step,
+                                    "detail": preview_chars(&feedback, 180),
+                                }),
+                            );
+                            if let Some((thought, native_calls)) = native {
+                                messages.push(crate::shim_client::encode_native_tool_calls(
+                                    &thought,
+                                    &native_calls,
+                                ));
+                                for (idx, (call, (call_ok, obs))) in native_calls
+                                    .iter()
+                                    .zip(per_call_results.iter())
+                                    .enumerate()
+                                {
+                                    let (r_ok, body) = if idx == fin_idx {
+                                        (false, feedback.clone())
+                                    } else {
+                                        (*call_ok, obs.clone())
+                                    };
+                                    messages.push(crate::shim_client::encode_native_tool_result(
+                                        &call.id,
+                                        &call.tool,
+                                        r_ok,
+                                        &body,
+                                    ));
+                                }
+                            } else {
+                                messages.push(ChatMessage {
+                                    role: "assistant".into(),
+                                    content: raw.clone(),
+                                });
+                                messages.push(ChatMessage {
+                                    role: "user".into(),
+                                    content: feedback.clone(),
+                                });
+                            }
+                            outcomes.push(TurnOutcome {
+                                action: Action::Final {
+                                    thought: String::new(),
+                                    answer,
+                                },
+                                observation: Some(feedback),
+                                ok: false,
+                            });
+                            continue;
+                        }
+                        append_trace(
+                            trace_file.as_deref(),
+                            serde_json::json!({
+                                "ev": "finish_accepted",
+                                "step": step,
+                                "answer": preview_chars(&answer, 180),
+                            }),
+                        );
+                        outcomes.push(TurnOutcome {
+                            action: Action::Final {
+                                thought: String::new(),
+                                answer: answer.clone(),
+                            },
+                            observation: None,
+                            ok: true,
+                        });
+                        return Ok((outcomes, Some(answer)));
+                    }
                 }
 
                 if let Some((thought, native_calls)) = native {
@@ -1055,6 +1339,24 @@ fn strip_image_markers(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+fn preview_chars(s: &str, max_chars: usize) -> String {
+    let flat: String = s
+        .chars()
+        .take(max_chars)
+        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+        .collect();
+    flat
+}
+
+fn append_trace(path: Option<&str>, entry: Value) {
+    let Some(p) = path else { return };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        use std::io::Write;
+        let _ = writeln!(f, "{entry}");
+        let _ = f.flush();
+    }
 }
 
 fn system_prompt_native(goal: &str) -> String {

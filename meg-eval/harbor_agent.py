@@ -80,6 +80,7 @@ class MegAgent(BaseInstalledAgent):
             "MEG_TUI_MODEL": model,
             "MEG_MAX_STEPS": max_steps,
             "MEG_CONFIG_DIR": "/tmp/meg-config",
+            "MEG_TRACE_FILE": "/logs/agent/meg_trace.jsonl",
         }
 
         # Preserve any pre-existing .meg dir, run meg, archive .meg state to /logs/agent, and keep workspace clean.
