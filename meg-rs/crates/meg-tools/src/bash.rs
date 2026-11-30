@@ -11,9 +11,22 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const HEAD: usize = 3_500;
-const TAIL: usize = 3_500;
 const MAX_OUTPUT: usize = 8_000;
+
+fn max_output_bytes() -> usize {
+    static CACHED: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *CACHED.get_or_init(|| {
+        std::env::var("MEG_BASH_MAX_OUTPUT")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .filter(|&v| v >= 4_000)
+            .unwrap_or(MAX_OUTPUT)
+    })
+}
+
+fn output_half_bytes() -> usize {
+    max_output_bytes() * 45 / 100
+}
 
 fn headless_env(cmd: &mut Command) {
     // Forced non-interactive environment — no apt prompts, no git editors,
@@ -128,11 +141,11 @@ impl PipeCapture {
                 if let Ok(mut guard) = buf_bg.lock() {
                     for &byte in &chunk[..n] {
                         guard.total += 1;
-                        if guard.head.len() < HEAD {
+                        if guard.head.len() < output_half_bytes() {
                             guard.head.push(byte);
                         } else {
                             guard.tail.push_back(byte);
-                            if guard.tail.len() > TAIL {
+                            if guard.tail.len() > output_half_bytes() {
                                 guard.tail.pop_front();
                             }
                         }
@@ -312,9 +325,11 @@ pub fn run_cancellable(
         } else {
             format!("{}\n[stderr]\n{}", res.stdout, res.stderr)
         };
-        if body.len() > MAX_OUTPUT {
-            let start = body.floor_char_boundary(HEAD);
-            let end = body.ceil_char_boundary(body.len().saturating_sub(TAIL));
+        let max_out = max_output_bytes();
+        if body.len() > max_out {
+            let half = max_out * 45 / 100;
+            let start = body.floor_char_boundary(half);
+            let end = body.ceil_char_boundary(body.len().saturating_sub(half));
             body = format!(
                 "{}\n...[truncated {} bytes]...\n{}",
                 &body[..start],
@@ -389,9 +404,11 @@ pub fn run_cancellable(
     } else {
         format!("{stdout}\n[stderr]\n{stderr}")
     };
-    if body.len() > MAX_OUTPUT {
-        let start = body.floor_char_boundary(HEAD);
-        let end = body.ceil_char_boundary(body.len().saturating_sub(TAIL));
+    let max_out = max_output_bytes();
+    if body.len() > max_out {
+        let half = max_out * 45 / 100;
+        let start = body.floor_char_boundary(half);
+        let end = body.ceil_char_boundary(body.len().saturating_sub(half));
         body = format!(
             "{}\n...[truncated {} bytes]...\n{}",
             &body[..start],

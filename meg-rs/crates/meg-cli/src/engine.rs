@@ -796,8 +796,8 @@ pub(crate) fn extract_finish_deliverables(
         "sh", "ps1", "bat", "cmd", "json", "toml", "yaml", "yml", "md", "txt", "csv",
         "html", "css", "sql", "scm", "xml", "png", "bmp", "bin", "pt", "pth", "pkl",
     ];
-    let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut candidates: Vec<(String, bool)> = Vec::new();
+    let mut subpath_basenames = std::collections::HashSet::new();
     for raw in goal.split(|c: char| c.is_whitespace() || c == ',' || c == '"') {
         let token = raw
             .trim_matches(|c: char| matches!(c, '`' | '\'' | '(' | ')' | '[' | ']' | ':' | ';' | '?' | '!'))
@@ -805,11 +805,8 @@ pub(crate) fn extract_finish_deliverables(
         if token.is_empty() || token.contains("://") {
             continue;
         }
-        let candidate = if let Some(rest) = token.strip_prefix("/app/") {
-            rest
-        } else {
-            token
-        };
+        let explicit_app = token.starts_with("/app/");
+        let candidate = token.strip_prefix("/app/").unwrap_or(token);
         if candidate.is_empty() || !candidate.contains('.') {
             continue;
         }
@@ -819,7 +816,24 @@ pub(crate) fn extract_finish_deliverables(
         if !KNOWN_EXTS.contains(&ext.to_ascii_lowercase().as_str()) {
             continue;
         }
-        if let Ok(resolved) = meg_tools::fs_tools::resolve(workspace, candidate) {
+        if candidate.contains('/') || candidate.contains('\\') {
+            if let Some(base) = candidate.rsplit(['/', '\\']).next() {
+                subpath_basenames.insert(base.to_ascii_lowercase());
+            }
+        }
+        candidates.push((candidate.to_string(), explicit_app));
+    }
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (candidate, explicit_app) in candidates {
+        let is_bare = !explicit_app && !candidate.contains('/') && !candidate.contains('\\');
+        if is_bare
+            && (candidate.eq_ignore_ascii_case("__init__.py")
+                || subpath_basenames.contains(&candidate.to_ascii_lowercase()))
+        {
+            continue;
+        }
+        if let Ok(resolved) = meg_tools::fs_tools::resolve(workspace, &candidate) {
             if seen.insert(resolved.clone()) {
                 out.push(resolved);
             }

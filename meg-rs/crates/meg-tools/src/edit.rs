@@ -307,6 +307,169 @@ pub fn apply_hashline_patch(workspace: &Path, args: &Value) -> Result<String> {
     Ok(msg)
 }
 
+fn leading_ws(s: &str) -> &str {
+    let idx = s.find(|c: char| c != ' ' && c != '\t').unwrap_or(s.len());
+    &s[..idx]
+}
+
+fn fuzzy_line_replace(
+    content: &str,
+    old: &str,
+    new: &str,
+    replace_all: bool,
+    path: &str,
+) -> Result<Option<(usize, String)>> {
+    let old_trimmed = old.strip_suffix('\n').unwrap_or(old);
+    let new_trimmed = new.strip_suffix('\n').unwrap_or(new);
+    let old_lines: Vec<&str> = old_trimmed.split('\n').collect();
+    if old_lines.is_empty() || old_lines.iter().all(|l| l.trim().is_empty()) {
+        return Ok(None);
+    }
+    let file_lines: Vec<&str> = content.split('\n').collect();
+    let m = old_lines.len();
+    if m > file_lines.len() {
+        return Ok(None);
+    }
+    let new_lines: Vec<&str> = if new_trimmed.is_empty() && new.is_empty() {
+        Vec::new()
+    } else {
+        new_trimmed.split('\n').collect()
+    };
+
+    // Pass 1: trailing horizontal whitespace tolerant match.
+    let mut hits: Vec<usize> = Vec::new();
+    let mut i = 0;
+    while i + m <= file_lines.len() {
+        let matched = (0..m).all(|k| {
+            file_lines[i + k].trim_end_matches([' ', '\t'])
+                == old_lines[k].trim_end_matches([' ', '\t'])
+        });
+        if matched {
+            hits.push(i);
+            i += m;
+        } else {
+            i += 1;
+        }
+    }
+    if !hits.is_empty() {
+        if hits.len() > 1 && !replace_all {
+            bail!(
+                "old_string appears {} times in {}; include more surrounding context or pass replace_all: true",
+                hits.len(),
+                path
+            );
+        }
+        let mut out: Vec<String> = Vec::with_capacity(file_lines.len());
+        let mut cursor = 0;
+        let apply_count = if replace_all { hits.len() } else { 1 };
+        for &start in hits.iter().take(apply_count) {
+            out.extend(file_lines[cursor..start].iter().map(|s| (*s).to_string()));
+            out.extend(new_lines.iter().map(|s| (*s).to_string()));
+            cursor = start + m;
+        }
+        out.extend(file_lines[cursor..].iter().map(|s| (*s).to_string()));
+        return Ok(Some((apply_count, out.join("\n"))));
+    }
+
+    // Pass 2: uniform indentation-shifted block match (preserves target file indent).
+    let old_min_indent = old_lines
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| leading_ws(l).len())
+        .min()
+        .unwrap_or(0);
+    let mut indent_hits: Vec<(usize, String)> = Vec::new();
+    let mut j = 0;
+    while j + m <= file_lines.len() {
+        let content_eq = (0..m).all(|k| file_lines[j + k].trim() == old_lines[k].trim());
+        if content_eq {
+            let file_min_ws = (0..m)
+                .filter(|&k| !file_lines[j + k].trim().is_empty())
+                .map(|k| leading_ws(file_lines[j + k]))
+                .min_by_key(|ws| ws.len())
+                .unwrap_or("");
+            let rel_ok = (0..m).all(|k| {
+                if old_lines[k].trim().is_empty() {
+                    file_lines[j + k].trim().is_empty()
+                } else {
+                    let old_rel = &old_lines[k][old_min_indent.min(leading_ws(old_lines[k]).len())..];
+                    let expected = format!("{file_min_ws}{old_rel}");
+                    file_lines[j + k].trim_end_matches([' ', '\t'])
+                        == expected.trim_end_matches([' ', '\t'])
+                }
+            });
+            if rel_ok {
+                indent_hits.push((j, file_min_ws.to_string()));
+                j += m;
+                continue;
+            }
+        }
+        j += 1;
+    }
+    if !indent_hits.is_empty() {
+        if indent_hits.len() > 1 && !replace_all {
+            bail!(
+                "old_string appears {} times in {}; include more surrounding context or pass replace_all: true",
+                indent_hits.len(),
+                path
+            );
+        }
+        let mut out: Vec<String> = Vec::with_capacity(file_lines.len());
+        let mut cursor = 0;
+        let apply_count = if replace_all { indent_hits.len() } else { 1 };
+        for (start, file_ws) in indent_hits.iter().take(apply_count) {
+            out.extend(file_lines[cursor..*start].iter().map(|s| (*s).to_string()));
+            for nl in &new_lines {
+                if nl.trim().is_empty() {
+                    out.push(String::new());
+                } else {
+                    let strip_n = old_min_indent.min(leading_ws(nl).len());
+                    out.push(format!("{file_ws}{}", &nl[strip_n..]));
+                }
+            }
+            cursor = *start + m;
+        }
+        out.extend(file_lines[cursor..].iter().map(|s| (*s).to_string()));
+        return Ok(Some((apply_count, out.join("\n"))));
+    }
+
+    Ok(None)
+}
+
+fn nearest_lines_hint(content: &str, old: &str) -> String {
+    let Some(anchor) = old.lines().find(|l| !l.trim().is_empty()) else {
+        return String::new();
+    };
+    let tokens: Vec<String> = anchor
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|t| t.len() >= 3)
+        .map(|t| t.to_ascii_lowercase())
+        .collect();
+    if tokens.is_empty() {
+        return String::new();
+    }
+    let lines: Vec<&str> = content.lines().collect();
+    let mut best: Option<(usize, usize)> = None;
+    for (idx, line) in lines.iter().enumerate() {
+        let low = line.to_ascii_lowercase();
+        let score = tokens.iter().filter(|t| low.contains(t.as_str())).count();
+        if score > 0 && best.is_none_or(|(bs, _)| score > bs) {
+            best = Some((score, idx));
+        }
+    }
+    let Some((_, center)) = best else {
+        return String::new();
+    };
+    let lo = center.saturating_sub(2);
+    let hi = (center + 3).min(lines.len());
+    let mut out = String::from("\nNearest lines in file:");
+    for (idx, line) in lines[lo..hi].iter().enumerate() {
+        let preview: String = line.chars().take(120).collect();
+        out.push_str(&format!("\n  L{}: {}", lo + idx + 1, preview));
+    }
+    out
+}
+
 /// Edit a file: dispatches to hashline patch when `edits` is present, otherwise
 /// performs exact `str_replace` with uniqueness enforcement and BOM/CRLF preservation.
 pub fn str_replace(workspace: &Path, args: &Value) -> Result<String> {
@@ -340,6 +503,7 @@ pub fn str_replace(workspace: &Path, args: &Value) -> Result<String> {
     let raw_bytes = std::fs::read(&full)?;
     let (content, enc) = decode_with_bom(&raw_bytes)?;
 
+    let uses_crlf = content.contains("\r\n");
     let (count, updated) = match content.matches(old).count() {
         n if n > 0 => {
             if n > 1 && !replace_all {
@@ -356,29 +520,45 @@ pub fn str_replace(workspace: &Path, args: &Value) -> Result<String> {
             };
             (n, updated)
         }
-        _ if content.contains("\r\n") && !old.contains("\r\n") => {
-            let norm_content = content.replace("\r\n", "\n");
+        _ => {
+            let norm_content = if uses_crlf { content.replace("\r\n", "\n") } else { content.clone() };
             let norm_old = old.replace("\r\n", "\n");
-            let n = norm_content.matches(&norm_old).count();
-            if n == 0 {
-                bail!("old_string not found in {} (check exact whitespace/casing)", path);
-            }
-            if n > 1 && !replace_all {
-                bail!(
-                    "old_string appears {} times in {}; include more surrounding context or pass replace_all: true",
-                    n,
-                    path
-                );
-            }
             let norm_new = new.replace("\r\n", "\n");
-            let replaced = if replace_all {
-                norm_content.replace(&norm_old, &norm_new)
+            let exact_lf = norm_content.matches(&norm_old).count();
+            if exact_lf > 0 {
+                if exact_lf > 1 && !replace_all {
+                    bail!(
+                        "old_string appears {} times in {}; include more surrounding context or pass replace_all: true",
+                        exact_lf,
+                        path
+                    );
+                }
+                let replaced = if replace_all {
+                    norm_content.replace(&norm_old, &norm_new)
+                } else {
+                    norm_content.replacen(&norm_old, &norm_new, 1)
+                };
+                (
+                    exact_lf,
+                    if uses_crlf { replaced.replace('\n', "\r\n") } else { replaced },
+                )
             } else {
-                norm_content.replacen(&norm_old, &norm_new, 1)
-            };
-            (n, replaced.replace('\n', "\r\n"))
+                match fuzzy_line_replace(&norm_content, &norm_old, &norm_new, replace_all, path)? {
+                    Some((n, replaced)) => (
+                        n,
+                        if uses_crlf { replaced.replace('\n', "\r\n") } else { replaced },
+                    ),
+                    None => {
+                        let hint = nearest_lines_hint(&norm_content, &norm_old);
+                        bail!(
+                            "old_string not found in {} (check exact whitespace/casing){}",
+                            path,
+                            hint
+                        );
+                    }
+                }
+            }
         }
-        _ => bail!("old_string not found in {} (check exact whitespace/casing)", path),
     };
 
     let hot_violations = crate::deliverable_guard::lint_hot_frame_file(&full, &updated);

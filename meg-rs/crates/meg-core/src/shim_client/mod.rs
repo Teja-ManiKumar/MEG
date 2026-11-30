@@ -561,7 +561,7 @@ impl ShimClient {
                 .request(reqwest::Method::POST, &endpoint_path)
                 .json(&body)
                 .send();
-            let send_timed = tokio::time::timeout(std::time::Duration::from_secs(180), send_fut);
+            let send_timed = tokio::time::timeout(std::time::Duration::from_secs(http_send_timeout_secs()), send_fut);
             let send_result = match cancel {
                 Some(tok) => tokio::select! {
                     r = send_timed => r,
@@ -698,7 +698,7 @@ impl ShimClient {
             let mut total = 0usize;
             while !done {
                 let next_fut =
-                    tokio::time::timeout(std::time::Duration::from_secs(120), stream.next());
+                    tokio::time::timeout(std::time::Duration::from_secs(http_stream_timeout_secs()), stream.next());
                 let chunk = match cancel {
                     Some(tok) => tokio::select! {
                         r = next_fut => r,
@@ -764,6 +764,22 @@ impl ShimClient {
     }
 }
 
+
+fn http_send_timeout_secs() -> u64 {
+    std::env::var("MEG_HTTP_SEND_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&v| v >= 15)
+        .unwrap_or(180)
+}
+
+fn http_stream_timeout_secs() -> u64 {
+    std::env::var("MEG_HTTP_STREAM_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&v| v >= 15)
+        .unwrap_or(120)
+}
 
 fn backoff_delay(base_ms: u64, attempt: u32, max_secs: u64) -> std::time::Duration {
     let shift = attempt.min(6);

@@ -189,7 +189,10 @@ pub fn read_file_cached(
         limit.unwrap_or(if numbered { DEFAULT_VIEW_LINES } else { 0 }),
         hashlines,
     );
-    if !force {
+    let cache_disabled = std::env::var("MEG_DISABLE_READ_CACHE")
+        .map(|v| matches!(v.trim(), "1" | "true" | "TRUE"))
+        .unwrap_or(false);
+    if !force && !cache_disabled {
         if let Some(c) = cache {
             let map = c.seen.lock().unwrap();
             if let Some(&(prev_hash, prev_lines, prev_bytes)) = map.get(&cache_key) {

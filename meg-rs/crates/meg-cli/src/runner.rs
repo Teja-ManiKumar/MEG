@@ -389,7 +389,11 @@ pub(crate) async fn run_request_detailed(
         None
     } else {
         Some(meg_core::finish_hook::FinishHookConfig {
-            timeout_budget_secs: 300,
+            timeout_budget_secs: std::env::var("MEG_TIMEOUT_BUDGET_SECS")
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .filter(|&v| v >= 60)
+                .unwrap_or(1800),
             max_turns: max_steps as u64,
             simulated_elapsed_secs: None,
             target_deliverables: targets,

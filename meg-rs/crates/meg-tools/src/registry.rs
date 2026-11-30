@@ -424,7 +424,7 @@ impl ToolRegistry {
         let no_cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         reg.register_with_schema(
             "shell_session",
-            "Persistent stateful shell session preserving cwd & env across calls: {action?: 'exec'|'status'|'reset'|'close', session_id?, command?, timeout_seconds?}.",
+            "Temporary interactive PTY/stateful shell (terminated on agent exit; NEVER use for background servers/daemons - start persistent servers via bash with nohup <cmd> </dev/null >/tmp/svc.log 2>&1 &).",
             shell_session_schema(),
             move |args| shell_mgr.execute(args, &no_cancel),
         );
@@ -488,7 +488,7 @@ impl ToolRegistry {
         let shell_cancel = cancel.clone();
         registry.register_with_schema(
             "shell_session",
-            "Persistent stateful shell session preserving cwd & env with cancellation.",
+            "Temporary interactive PTY/stateful shell (terminated on agent exit; NEVER use for background servers/daemons - start persistent servers via bash with nohup <cmd> </dev/null >/tmp/svc.log 2>&1 &).",
             shell_session_schema(),
             move |args| shell_mgr.execute(args, &shell_cancel),
         );

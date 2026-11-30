@@ -81,6 +81,12 @@ class MegAgent(BaseInstalledAgent):
             "MEG_MAX_STEPS": max_steps,
             "MEG_CONFIG_DIR": "/tmp/meg-config",
             "MEG_TRACE_FILE": "/logs/agent/meg_trace.jsonl",
+            "MEG_BASH_MAX_OUTPUT": "24000",
+            "MEG_DISABLE_READ_CACHE": "1",
+            "MEG_TIMEOUT_BUDGET_SECS": "1800",
+            "MEG_TRUSTED_SANDBOX": "1",
+            "MEG_HTTP_SEND_TIMEOUT_SECS": "60",
+            "MEG_HTTP_STREAM_TIMEOUT_SECS": "90",
         }
 
         # Preserve any pre-existing .meg dir, run meg, archive .meg state to /logs/agent, and keep workspace clean.
