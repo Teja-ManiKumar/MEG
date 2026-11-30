@@ -516,8 +516,20 @@ impl ShimClient {
                     .collect();
                 body["tools"] = Value::Array(tools_json);
             }
+            if let Some(max_tok) = std::env::var("MEG_OPENAI_MAX_TOKENS")
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .filter(|&v| v >= 256)
+            {
+                body["max_tokens"] = json!(max_tok);
+            }
             if let Some(effort) = &self.reasoning_effort {
                 body["reasoning_effort"] = Value::String(effort.clone());
+            } else if let Ok(effort) = std::env::var("MEG_REASONING_EFFORT") {
+                let eff = effort.trim();
+                if !eff.is_empty() {
+                    body["reasoning_effort"] = Value::String(eff.to_string());
+                }
             }
             body
         }
@@ -549,9 +561,10 @@ impl ShimClient {
         };
 
         let mut attempt: u32 = 0;
+        let mut stream_retries: u32 = 0;
         let mut fallback_attempted = false;
 
-        let response = loop {
+        'request_loop: loop {
             if cancel.is_some_and(|c| c.is_cancelled()) {
                 anyhow::bail!("Run cancelled");
             }
@@ -588,14 +601,11 @@ impl ShimClient {
                         sleep_cancellable(delay, cancel).await?;
                         continue;
                     }
-                    anyhow::bail!("Model endpoint timed out waiting for response headers after 180 seconds");
+                    anyhow::bail!("Model endpoint timed out waiting for response headers after {} seconds", http_send_timeout_secs());
                 }
             };
 
-            if resp.status().is_success() {
-                break resp;
-            }
-
+            if !resp.status().is_success() {
             let status = resp.status();
             let code = status.as_u16();
             let retry_after = resp
@@ -676,8 +686,9 @@ impl ShimClient {
                 _ => "Provider rejected the request; check the model and endpoint settings".into(),
             };
             anyhow::bail!("Model endpoint returned {status}. {detail}.");
-        };
+            }
 
+        let response = resp;
         let sse = response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -696,21 +707,69 @@ impl ShimClient {
             let mut data = String::new();
             let mut done = false;
             let mut total = 0usize;
+            let stream_idle_secs = http_stream_timeout_secs();
+            let turn_timeout_secs = http_turn_timeout_secs();
+            let stream_deadline = turn_timeout_secs
+                .map(|s| tokio::time::Instant::now() + std::time::Duration::from_secs(s));
+            let max_stream_retries = self.max_retries.min(3);
             while !done {
-                let next_fut =
-                    tokio::time::timeout(std::time::Duration::from_secs(http_stream_timeout_secs()), stream.next());
-                let chunk = match cancel {
+                let step_timeout = match stream_deadline {
+                    Some(dl) => {
+                        let rem = dl.saturating_duration_since(tokio::time::Instant::now());
+                        if rem.is_zero() {
+                            if stream_retries < max_stream_retries {
+                                let delay = backoff_delay(self.base_retry_ms, attempt, self.max_retry_delay_secs);
+                                attempt += 1;
+                                stream_retries += 1;
+                                sleep_cancellable(delay, cancel).await?;
+                                continue 'request_loop;
+                            }
+                            anyhow::bail!(
+                                "Model stream exceeded total turn timeout of {} seconds",
+                                turn_timeout_secs.unwrap_or(0)
+                            );
+                        }
+                        rem.min(std::time::Duration::from_secs(stream_idle_secs))
+                    }
+                    None => std::time::Duration::from_secs(stream_idle_secs),
+                };
+                let next_fut = tokio::time::timeout(step_timeout, stream.next());
+                let chunk_res = match cancel {
                     Some(tok) => tokio::select! {
                         r = next_fut => r,
                         _ = tok.cancelled() => anyhow::bail!("Run cancelled"),
                     },
                     None => next_fut.await,
-                }
-                .map_err(|_| anyhow::anyhow!("No model data received for 120 seconds"))?;
-                let Some(chunk) = chunk else {
-                    break;
                 };
-                let chunk = chunk?;
+                let chunk = match chunk_res {
+                    Ok(Some(Ok(c))) => c,
+                    Ok(None) => break,
+                    Ok(Some(Err(err))) => {
+                        if stream_retries < max_stream_retries {
+                            let delay = backoff_delay(self.base_retry_ms, attempt, self.max_retry_delay_secs);
+                            attempt += 1;
+                            stream_retries += 1;
+                            sleep_cancellable(delay, cancel).await?;
+                            continue 'request_loop;
+                        }
+                        return Err(err.into());
+                    }
+                    Err(_) => {
+                        if stream_retries < max_stream_retries {
+                            let delay = backoff_delay(self.base_retry_ms, attempt, self.max_retry_delay_secs);
+                            attempt += 1;
+                            stream_retries += 1;
+                            sleep_cancellable(delay, cancel).await?;
+                            continue 'request_loop;
+                        }
+                        if let Some(secs) = turn_timeout_secs {
+                            if stream_deadline.is_some_and(|dl| tokio::time::Instant::now() >= dl) {
+                                anyhow::bail!("Model stream exceeded total turn timeout of {secs} seconds");
+                            }
+                        }
+                        anyhow::bail!("No model data received for {stream_idle_secs} seconds");
+                    }
+                };
                 total += chunk.len();
                 anyhow::ensure!(total <= 8 * 1024 * 1024, "Model response exceeded 8 MiB");
                 bytes.extend_from_slice(&chunk);
@@ -757,13 +816,21 @@ impl ShimClient {
                 }
             }
         }
-        decoder.finish(on_delta)
+        return decoder.finish(on_delta);
+        }
     }
     pub async fn chat(&self, messages: &[crate::ChatMessage]) -> Result<String> {
         self.chat_stream(messages, &mut |_| {}).await
     }
 }
 
+
+fn http_turn_timeout_secs() -> Option<u64> {
+    std::env::var("MEG_HTTP_TURN_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&v| v >= 30)
+}
 
 fn http_send_timeout_secs() -> u64 {
     std::env::var("MEG_HTTP_SEND_TIMEOUT_SECS")

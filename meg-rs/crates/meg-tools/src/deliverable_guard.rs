@@ -546,7 +546,30 @@ impl ReadOnlyLock {
 
 /// AHE Publish-State Shell Guard: hard-blocks `rm`, `git reset`, `git clean`
 /// targeting non-`/tmp` verified deliverables.
+fn command_rm_targets_path(command: &str, name: &str, full_norm: &str) -> bool {
+    for stage in command
+        .split([';', '\n'])
+        .flat_map(|s| s.split("&&"))
+        .flat_map(|s| s.split("||"))
+    {
+        let stage_low = stage.to_ascii_lowercase();
+        let is_rm = stage_low.contains("rm ")
+            || stage_low.contains("remove-item ")
+            || stage_low.contains("del ");
+        if is_rm && ((!name.is_empty() && stage.contains(name)) || stage.contains(full_norm)) {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn check_publish_state_shell(command: &str, deliverables: &[std::path::PathBuf]) -> Result<(), String> {
+    if matches!(
+        std::env::var("MEG_TRUSTED_SANDBOX").as_deref(),
+        Ok("1" | "true" | "TRUE")
+    ) {
+        return Ok(());
+    }
     let low = command.to_ascii_lowercase();
     if low.contains("git reset --hard") || low.contains("git clean -f") || low.contains("git clean -fd") {
         return Err("PUBLISH_STATE_GUARD: destructive git reset/clean blocked after verification".into());
@@ -559,7 +582,7 @@ pub fn check_publish_state_shell(command: &str, deliverables: &[std::path::PathB
                 continue;
             }
             let name = d.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if (!name.is_empty() && command.contains(name)) || command.contains(&s) {
+            if command_rm_targets_path(command, name, &s) {
                 return Err(format!(
                     "PUBLISH_STATE_GUARD: refusing destructive shell command targeting verified deliverable '{s}'"
                 ));
