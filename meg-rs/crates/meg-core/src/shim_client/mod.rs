@@ -562,6 +562,7 @@ impl ShimClient {
 
         let mut attempt: u32 = 0;
         let mut stream_retries: u32 = 0;
+        let mut bypass_max_tokens = false;
         let mut fallback_attempted = false;
 
         'request_loop: loop {
@@ -569,7 +570,12 @@ impl ShimClient {
                 anyhow::bail!("Run cancelled");
             }
             let use_native_tools = self.native_tools_active();
-            let body = self.build_request_body(messages, use_native_tools);
+            let mut body = self.build_request_body(messages, use_native_tools);
+            if bypass_max_tokens && self.kind != crate::providers::ProviderKind::Anthropic {
+                if let Some(obj) = body.as_object_mut() {
+                    obj.remove("max_tokens");
+                }
+            }
             let send_fut = self
                 .request(reqwest::Method::POST, &endpoint_path)
                 .json(&body)
@@ -816,7 +822,21 @@ impl ShimClient {
                 }
             }
         }
-        return decoder.finish(on_delta);
+        match decoder.finish(on_delta) {
+            Ok(out) => return Ok(out),
+            Err(err)
+                if stream_retries < self.max_retries.min(2)
+                    && err.to_string().contains("empty completion") =>
+            {
+                let delay = backoff_delay(self.base_retry_ms, attempt, self.max_retry_delay_secs);
+                attempt += 1;
+                stream_retries += 1;
+                bypass_max_tokens = true;
+                sleep_cancellable(delay, cancel).await?;
+                continue 'request_loop;
+            }
+            Err(err) => return Err(err),
+        }
         }
     }
     pub async fn chat(&self, messages: &[crate::ChatMessage]) -> Result<String> {
