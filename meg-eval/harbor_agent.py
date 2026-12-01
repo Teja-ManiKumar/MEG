@@ -86,9 +86,10 @@ class MegAgent(BaseInstalledAgent):
             "MEG_TIMEOUT_BUDGET_SECS": "1800",
             "MEG_TRUSTED_SANDBOX": "1",
             "MEG_HTTP_SEND_TIMEOUT_SECS": "60",
-            "MEG_HTTP_STREAM_TIMEOUT_SECS": "60",
-            "MEG_HTTP_TURN_TIMEOUT_SECS": "240",
-            "MEG_OPENAI_MAX_TOKENS": "16384",
+            "MEG_HTTP_STREAM_TIMEOUT_SECS": "90",
+            "MEG_HTTP_TURN_TIMEOUT_SECS": "480",
+            "MEG_OPENAI_MAX_TOKENS": "12288",
+            "MEG_REASONING_EFFORT": os.environ.get("MEG_REASONING_EFFORT", "medium"),
         }
 
         # Preserve any pre-existing .meg dir, run meg, archive .meg state to /logs/agent, and keep workspace clean.
