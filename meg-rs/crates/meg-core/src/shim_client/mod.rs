@@ -564,6 +564,8 @@ impl ShimClient {
         let mut stream_retries: u32 = 0;
         let mut bypass_max_tokens = false;
         let mut fallback_attempted = false;
+        let overall_turn_deadline = http_total_turn_timeout_secs()
+            .map(|s| tokio::time::Instant::now() + std::time::Duration::from_secs(s));
 
         'request_loop: loop {
             if cancel.is_some_and(|c| c.is_cancelled()) {
@@ -715,15 +717,21 @@ impl ShimClient {
             let mut total = 0usize;
             let stream_idle_secs = http_stream_timeout_secs();
             let turn_timeout_secs = http_turn_timeout_secs();
-            let stream_deadline = turn_timeout_secs
-                .map(|s| tokio::time::Instant::now() + std::time::Duration::from_secs(s));
+            let stream_deadline = match (
+                turn_timeout_secs
+                    .map(|s| tokio::time::Instant::now() + std::time::Duration::from_secs(s)),
+                overall_turn_deadline,
+            ) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
             let max_stream_retries = self.max_retries.min(3);
             while !done {
                 let step_timeout = match stream_deadline {
                     Some(dl) => {
                         let rem = dl.saturating_duration_since(tokio::time::Instant::now());
                         if rem.is_zero() {
-                            if stream_retries < max_stream_retries {
+                            if stream_retries < max_stream_retries && !overall_turn_deadline.is_some_and(|dl| tokio::time::Instant::now() >= dl) {
                                 let delay = backoff_delay(self.base_retry_ms, attempt, self.max_retry_delay_secs);
                                 attempt += 1;
                                 stream_retries += 1;
@@ -751,7 +759,7 @@ impl ShimClient {
                     Ok(Some(Ok(c))) => c,
                     Ok(None) => break,
                     Ok(Some(Err(err))) => {
-                        if stream_retries < max_stream_retries {
+                        if stream_retries < max_stream_retries && !overall_turn_deadline.is_some_and(|dl| tokio::time::Instant::now() >= dl) {
                             let delay = backoff_delay(self.base_retry_ms, attempt, self.max_retry_delay_secs);
                             attempt += 1;
                             stream_retries += 1;
@@ -761,7 +769,7 @@ impl ShimClient {
                         return Err(err.into());
                     }
                     Err(_) => {
-                        if stream_retries < max_stream_retries {
+                        if stream_retries < max_stream_retries && !overall_turn_deadline.is_some_and(|dl| tokio::time::Instant::now() >= dl) {
                             let delay = backoff_delay(self.base_retry_ms, attempt, self.max_retry_delay_secs);
                             attempt += 1;
                             stream_retries += 1;
@@ -816,6 +824,21 @@ impl ShimClient {
                     decoder.value(&serde_json::from_str::<Value>(&data)?, on_delta)?;
                 }
                 if !done && !decoder.saw_terminal {
+                    if retry_truncated_sse_enabled()
+                        && stream_retries < self.max_retries.min(2)
+                        && !overall_turn_deadline
+                            .is_some_and(|dl| tokio::time::Instant::now() >= dl)
+                    {
+                        let delay = backoff_delay(
+                            self.base_retry_ms,
+                            attempt,
+                            self.max_retry_delay_secs,
+                        );
+                        attempt += 1;
+                        stream_retries += 1;
+                        sleep_cancellable(delay, cancel).await?;
+                        continue 'request_loop;
+                    }
                     anyhow::bail!(
                         "Model stream ended unexpectedly before terminal event (truncated response)"
                     );
@@ -844,6 +867,20 @@ impl ShimClient {
     }
 }
 
+
+fn http_total_turn_timeout_secs() -> Option<u64> {
+    std::env::var("MEG_HTTP_TOTAL_TURN_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&v| v >= 60)
+}
+
+fn retry_truncated_sse_enabled() -> bool {
+    matches!(
+        std::env::var("MEG_RETRY_TRUNCATED_SSE").as_deref(),
+        Ok("1" | "true" | "TRUE")
+    )
+}
 
 fn http_turn_timeout_secs() -> Option<u64> {
     std::env::var("MEG_HTTP_TURN_TIMEOUT_SECS")

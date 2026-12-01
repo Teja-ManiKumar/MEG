@@ -85,9 +85,11 @@ class MegAgent(BaseInstalledAgent):
             "MEG_DISABLE_READ_CACHE": "1",
             "MEG_TIMEOUT_BUDGET_SECS": "1800",
             "MEG_TRUSTED_SANDBOX": "1",
-            "MEG_HTTP_SEND_TIMEOUT_SECS": os.environ.get("MEG_HTTP_SEND_TIMEOUT_SECS", "120"),
+            "MEG_HTTP_SEND_TIMEOUT_SECS": os.environ.get("MEG_HTTP_SEND_TIMEOUT_SECS", "90"),
             "MEG_HTTP_STREAM_TIMEOUT_SECS": "90",
-            "MEG_HTTP_TURN_TIMEOUT_SECS": "480",
+            "MEG_HTTP_TURN_TIMEOUT_SECS": "300",
+            "MEG_HTTP_TOTAL_TURN_TIMEOUT_SECS": "600",
+            "MEG_RETRY_TRUNCATED_SSE": "1",
             "MEG_OPENAI_MAX_TOKENS": os.environ.get("MEG_OPENAI_MAX_TOKENS", "24576"),
             "MEG_REASONING_EFFORT": os.environ.get("MEG_REASONING_EFFORT", ""),
         }
