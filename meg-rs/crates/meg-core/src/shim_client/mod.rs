@@ -563,6 +563,7 @@ impl ShimClient {
         let mut attempt: u32 = 0;
         let mut stream_retries: u32 = 0;
         let mut bypass_max_tokens = false;
+        let mut downgrade_reasoning_low = false;
         let mut fallback_attempted = false;
         let overall_turn_deadline = http_total_turn_timeout_secs()
             .map(|s| tokio::time::Instant::now() + std::time::Duration::from_secs(s));
@@ -576,6 +577,18 @@ impl ShimClient {
             if bypass_max_tokens && self.kind != crate::providers::ProviderKind::Anthropic {
                 if let Some(obj) = body.as_object_mut() {
                     obj.remove("max_tokens");
+                }
+            }
+            if downgrade_reasoning_low
+                && !matches!(
+                    self.kind,
+                    crate::providers::ProviderKind::Anthropic
+                        | crate::providers::ProviderKind::Gemini
+                        | crate::providers::ProviderKind::OpenAiResponses
+                )
+            {
+                if let Some(obj) = body.as_object_mut() {
+                    obj.insert("reasoning_effort".into(), Value::String("low".into()));
                 }
             }
             let send_fut = self
@@ -735,6 +748,7 @@ impl ShimClient {
                                 let delay = backoff_delay(self.base_retry_ms, attempt, self.max_retry_delay_secs);
                                 attempt += 1;
                                 stream_retries += 1;
+                                downgrade_reasoning_low = true;
                                 sleep_cancellable(delay, cancel).await?;
                                 continue 'request_loop;
                             }
@@ -773,6 +787,9 @@ impl ShimClient {
                             let delay = backoff_delay(self.base_retry_ms, attempt, self.max_retry_delay_secs);
                             attempt += 1;
                             stream_retries += 1;
+                            if stream_deadline.is_some_and(|dl| tokio::time::Instant::now() >= dl) {
+                                downgrade_reasoning_low = true;
+                            }
                             sleep_cancellable(delay, cancel).await?;
                             continue 'request_loop;
                         }
