@@ -940,10 +940,7 @@ pub async fn run_loop_with_config(
                 // Pure prose (no JSON attempt at all) is the model answering
                 // conversationally -- treat it as the final answer instead of
                 // burning the budget on re-prompts.
-                let trimmed = raw.trim_start();
-                let looks_like_json_attempt =
-                    trimmed.starts_with('{') || trimmed.starts_with("```json");
-                if !looks_like_json_attempt {
+                if !looks_like_broken_tool_attempt(&raw) {
                     let answer = match &other {
                         Value::String(s) => s.clone(),
                         other => other.to_string(),
@@ -1018,16 +1015,22 @@ pub async fn run_loop_with_config(
                     anyhow::bail!("Model returned invalid actions twice; stopped without executing unrecognized instructions");
                 }
                 malformed_replies += 1;
+                let leaked_tool_markup = contains_leaked_tool_markup(&raw);
                 messages.push(ChatMessage {
                     role: "assistant".into(),
                     content: raw,
                 });
-                messages.push(ChatMessage {
-                    role: "user".into(),
-                    content: format!(
+                let retry_content = if leaked_tool_markup {
+                    "Your last reply contained malformed tool/XML markup instead of a valid tool call. Invoke a tool directly (or call finish when done) without writing raw XML tags in prose.".to_string()
+                } else {
+                    format!(
                         "Your last reply was not a valid action. Reply with exactly one JSON object: {{\"tool\":\"tool_name\",\"args\":{{\"argument_name\":\"value\"}}}} or {{\"final\":\"the requested answer\"}}. You sent: {}",
                         other
-                    ),
+                    )
+                };
+                messages.push(ChatMessage {
+                    role: "user".into(),
+                    content: retry_content,
                 });
                 outcomes.push(TurnOutcome {
                     action: Action::Unknown(other),
@@ -1346,6 +1349,23 @@ fn strip_image_markers(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+fn contains_leaked_tool_markup(raw: &str) -> bool {
+    raw.contains("</invoke>")
+        || raw.contains("<invoke")
+        || raw.contains("<tool_call>")
+        || raw.contains("</tool_call>")
+        || raw.contains("<function=")
+        || raw.contains("<parameter=")
+        || raw.contains("</parameter>")
+}
+
+fn looks_like_broken_tool_attempt(raw: &str) -> bool {
+    let trimmed = raw.trim_start();
+    trimmed.starts_with('{')
+        || trimmed.starts_with("```json")
+        || contains_leaked_tool_markup(raw)
 }
 
 fn preview_chars(s: &str, max_chars: usize) -> String {
@@ -1769,6 +1789,16 @@ mod production_loop_regressions {
             "Plain code answer was mistaken for a broken JSON action"
         );
         assert_eq!(outcomes.len(), 1);
+    }
+
+    #[test]
+    fn leaked_xml_tool_markup_detected_as_broken_tool_attempt() {
+        assert!(super::looks_like_broken_tool_attempt(
+            "Now I need to verify with decrypt. </invoke> </parameter> <parameter=name=\"bash\""
+        ));
+        assert!(!super::looks_like_broken_tool_attempt(
+            "Here is the Rust function:\nfn add(a: i32, b: i32) -> i32 { a + b }"
+        ));
     }
 
     #[test]

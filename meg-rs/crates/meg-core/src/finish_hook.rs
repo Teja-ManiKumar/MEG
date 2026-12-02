@@ -63,6 +63,15 @@ pub fn is_stray_artifact(name: &str) -> bool {
         || lower.starts_with("tmp_")
 }
 
+fn is_elf_binary(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut magic = [0u8; 4];
+    f.read_exact(&mut magic).is_ok() && &magic == b"\x7fELF"
+}
+
 /// Single-file / polyglot cleanliness + structural syntax checks.
 ///
 /// "Single-file" is judged on the deliverable's own directory: the rule fires
@@ -113,7 +122,10 @@ pub fn polyglot_cleanliness_failures(deliverables: &[PathBuf]) -> Vec<String> {
                     continue;
                 }
             }
-            if is_stray_artifact(&name) {
+            let is_deliverable = path == **source || deliverables.iter().any(|d| d == &path);
+            if is_stray_artifact(&name)
+                || (!is_deliverable && path.is_file() && is_elf_binary(&path))
+            {
                 strays.push(name);
             }
         }
@@ -322,6 +334,28 @@ mod wave9_tests {
         std::fs::remove_file(&fake_binary).unwrap();
         let v2 = evaluate_finish(&cfg, 120, 6, 1);
         assert!(v2.approved, "{:?}", v2.detail);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn polyglot_cleanliness_catches_custom_named_elf_binary() {
+        let dir = std::env::temp_dir().join(format!("meg-fh-elf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("main.py.c");
+        let bin = dir.join("cmain");
+        std::fs::write(&src, "/* polyglot */").unwrap();
+        std::fs::write(&bin, b"\x7fELF\x02\x01\x01\x00").unwrap();
+
+        let fails = polyglot_cleanliness_failures(std::slice::from_ref(&src));
+        assert!(
+            fails.iter().any(|f| f.contains("cmain")),
+            "expected stray ELF binary cmain to be flagged, got: {fails:?}"
+        );
+
+        std::fs::remove_file(&bin).unwrap();
+        let clean = polyglot_cleanliness_failures(std::slice::from_ref(&src));
+        assert!(clean.is_empty(), "expected clean dir after removal, got: {clean:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -814,8 +814,26 @@ impl ShimClient {
                             break;
                         }
                         if !data.is_empty() {
-                            decoder.value(&serde_json::from_str::<Value>(&data)?, on_delta)?;
-                            data.clear();
+                            match decoder.value(&serde_json::from_str::<Value>(&data)?, on_delta) {
+                                Ok(()) => data.clear(),
+                                Err(err)
+                                    if stream_retries < self.max_retries.min(2)
+                                        && err.to_string().contains("streaming error")
+                                        && !overall_turn_deadline
+                                            .is_some_and(|dl| tokio::time::Instant::now() >= dl) =>
+                                {
+                                    let delay = backoff_delay(
+                                        self.base_retry_ms,
+                                        attempt,
+                                        self.max_retry_delay_secs,
+                                    );
+                                    attempt += 1;
+                                    stream_retries += 1;
+                                    sleep_cancellable(delay, cancel).await?;
+                                    continue 'request_loop;
+                                }
+                                Err(err) => return Err(err),
+                            }
                         }
                     } else if let Some(payload) = line.strip_prefix("data:") {
                         if !data.is_empty() {
@@ -838,7 +856,26 @@ impl ShimClient {
                 if data.trim() == "[DONE]" {
                     done = true;
                 } else if !data.trim().is_empty() {
-                    decoder.value(&serde_json::from_str::<Value>(&data)?, on_delta)?;
+                    match decoder.value(&serde_json::from_str::<Value>(&data)?, on_delta) {
+                        Ok(()) => {}
+                        Err(err)
+                            if stream_retries < self.max_retries.min(2)
+                                && err.to_string().contains("streaming error")
+                                && !overall_turn_deadline
+                                    .is_some_and(|dl| tokio::time::Instant::now() >= dl) =>
+                        {
+                            let delay = backoff_delay(
+                                self.base_retry_ms,
+                                attempt,
+                                self.max_retry_delay_secs,
+                            );
+                            attempt += 1;
+                            stream_retries += 1;
+                            sleep_cancellable(delay, cancel).await?;
+                            continue 'request_loop;
+                        }
+                        Err(err) => return Err(err),
+                    }
                 }
                 if !done && !decoder.saw_terminal {
                     if retry_truncated_sse_enabled()
