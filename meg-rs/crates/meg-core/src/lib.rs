@@ -290,6 +290,7 @@ pub struct LoopConfig {
     pub finish_hook: Option<crate::finish_hook::FinishHookConfig>,
     pub native_tools: bool,
     pub user_attachments: Vec<crate::shim_client::ImageAttachment>,
+    pub timeout_budget_secs: Option<u64>,
 }
 
 impl Default for LoopConfig {
@@ -303,6 +304,7 @@ impl Default for LoopConfig {
             finish_hook: None,
             native_tools: false,
             user_attachments: Vec::new(),
+            timeout_budget_secs: None,
         }
     }
 }
@@ -407,8 +409,11 @@ pub async fn run_loop_with_config(
         if engine.is_cancelled() {
             anyhow::bail!("Run cancelled");
         }
-        compact_transcript(&mut messages, goal_msg_idx, config.max_transcript_chars);
-        let _ = &dead_ends;
+        let compacted_now =
+            compact_transcript(&mut messages, goal_msg_idx, config.max_transcript_chars);
+        if compacted_now > 0 && !dead_ends.is_empty() {
+            inject_failed_attempts_ledger(&mut messages, goal_msg_idx, &dead_ends);
+        }
         let transcript_chars: usize = messages.iter().map(|m| m.content.len()).sum();
         let raw = engine.generate(&messages).await?;
         let gen_ms = step_t0.elapsed().as_millis() as u64;
@@ -554,6 +559,16 @@ pub async fn run_loop_with_config(
                 if let Some(nudge) = doom {
                     observation.push_str(&nudge);
                 }
+                if tool != "finish" {
+                    if let Some(meter) = format_resource_meter(
+                        config,
+                        step,
+                        started.elapsed().as_secs(),
+                        transcript_chars,
+                    ) {
+                        observation.push_str(&meter);
+                    }
+                }
                 if tool == "finish" && ok {
                     append_trace(
                         trace_file.as_deref(),
@@ -570,7 +585,26 @@ pub async fn run_loop_with_config(
                     if let Some(verdict) =
                         check_finish_gate(config, started, step as u64, finish_reprompt_count)
                     {
-                        if let Some(reprompt) = verdict.reprompt {
+                        let elapsed_s = started.elapsed().as_secs();
+                        let budget_s = config
+                            .timeout_budget_secs
+                            .or_else(|| config.finish_hook.as_ref().map(|fh| fh.timeout_budget_secs))
+                            .unwrap_or(1800);
+                        let effective_reprompt = verdict.reprompt.or_else(|| {
+                            if config.native_tools
+                                && finish_reprompt_count == 0
+                                && step + 1 < config.max_steps
+                                && elapsed_s < budget_s * 90 / 100
+                            {
+                                Some(format!(
+                                    "You replied with prose instead of calling a tool, and required deliverables are not ready yet ({}). Invoke tools now to write and verify deliverables before finishing.",
+                                    verdict.detail
+                                ))
+                            } else {
+                                None
+                            }
+                        });
+                        if let Some(reprompt) = effective_reprompt {
                             finish_reprompt_count += 1;
                             messages.push(ChatMessage {
                                 role: "assistant".into(),
@@ -719,6 +753,18 @@ pub async fn run_loop_with_config(
                 };
 
                 let ok = per_call_results.iter().all(|(call_ok, _)| *call_ok);
+                for ((t_name, _), (c_ok, obs)) in calls.iter().zip(per_call_results.iter()) {
+                    if !*c_ok {
+                        let brief: String = obs
+                            .lines()
+                            .next()
+                            .unwrap_or("error")
+                            .chars()
+                            .take(90)
+                            .collect();
+                        record_dead_end(&mut dead_ends, step + 1, t_name, &brief);
+                    }
+                }
                 let doom = update_doom_loop(
                     &mut last_call_sig,
                     &mut consecutive_same_call,
@@ -892,22 +938,13 @@ pub async fn run_loop_with_config(
                             if let Some(ref nudge) = doom {
                                 body.push_str(nudge);
                             }
-                            if config.max_steps >= 10 {
-                                let elapsed_s = started.elapsed().as_secs();
-                                let rem = config.max_steps.saturating_sub(step + 1);
-                                if step + 1 >= config.max_steps * 60 / 100 || elapsed_s >= 660 {
-                                    body.push_str(&format!(
-                                        "\n[URGENT budget: step {}/{} ({rem} left, {elapsed_s}s elapsed) - stop exploring/refactoring, write required deliverables to disk, verify, and call finish now]",
-                                        step + 1,
-                                        config.max_steps
-                                    ));
-                                } else if step + 1 >= 25 || elapsed_s >= 360 {
-                                    body.push_str(&format!(
-                                        "\n[clock: step {}/{} ({elapsed_s}s elapsed) - keep solution minimal, write deliverables early and test]",
-                                        step + 1,
-                                        config.max_steps
-                                    ));
-                                }
+                            if let Some(meter) = format_resource_meter(
+                                config,
+                                step,
+                                started.elapsed().as_secs(),
+                                transcript_chars,
+                            ) {
+                                body.push_str(&meter);
                             }
                         }
                         messages.push(crate::shim_client::encode_native_tool_result(
@@ -1351,6 +1388,72 @@ fn strip_image_markers(text: &str) -> String {
     out
 }
 
+fn record_dead_end(dead_ends: &mut Vec<String>, step_num: usize, tool: &str, brief: &str) {
+    let entry = format!("step {step_num} {tool}: {brief}");
+    if !dead_ends.iter().any(|e| e.ends_with(&format!("{tool}: {brief}"))) {
+        dead_ends.push(entry);
+        if dead_ends.len() > 8 {
+            dead_ends.remove(0);
+        }
+    }
+}
+
+fn inject_failed_attempts_ledger(
+    messages: &mut [ChatMessage],
+    goal_msg_idx: usize,
+    dead_ends: &[String],
+) {
+    let Some(goal_msg) = messages.get_mut(goal_msg_idx) else {
+        return;
+    };
+    const MARKER: &str = "
+
+[Failed attempts ledger:";
+    if let Some(pos) = goal_msg.content.find(MARKER) {
+        goal_msg.content.truncate(pos);
+    }
+    let body = dead_ends.join(" | ");
+    goal_msg.content.push_str(&format!(
+        "{MARKER} do not repeat blindly ? {body}]"
+    ));
+}
+
+fn format_resource_meter(
+    config: &LoopConfig,
+    step: usize,
+    elapsed_s: u64,
+    transcript_chars: usize,
+) -> Option<String> {
+    if config.max_steps < 10 {
+        return None;
+    }
+    let budget_s = config
+        .timeout_budget_secs
+        .or_else(|| config.finish_hook.as_ref().map(|fh| fh.timeout_budget_secs))?;
+    let step_num = step + 1;
+    let rem_steps = config.max_steps.saturating_sub(step_num);
+    let rem_s = budget_s.saturating_sub(elapsed_s);
+    let ctx_k = transcript_chars as f64 / 1000.0;
+    let max_k = (config.max_transcript_chars.max(1) as f64 / 1000.0).round();
+    let base = format!(
+        "[meter: step {step_num}/{} ({rem_steps} left) | time {elapsed_s}s/{budget_s}s ({rem_s}s left) | ctx {ctx_k:.1}k/{max_k:.0}k chars",
+        config.max_steps
+    );
+    let suffix = if step_num >= config.max_steps * 75 / 100
+        || elapsed_s >= budget_s * 75 / 100
+    {
+        " | URGENT: stop exploring, write deliverables, verify, and call finish now]"
+    } else if step_num >= config.max_steps * 50 / 100
+        || elapsed_s >= budget_s * 50 / 100
+    {
+        " | keep solution minimal, write deliverables early and test]"
+    } else {
+        "]"
+    };
+    Some(format!("
+{base}{suffix}"))
+}
+
 fn contains_leaked_tool_markup(raw: &str) -> bool {
     raw.contains("</invoke>")
         || raw.contains("<invoke")
@@ -1789,6 +1892,38 @@ mod production_loop_regressions {
             "Plain code answer was mistaken for a broken JSON action"
         );
         assert_eq!(outcomes.len(), 1);
+    }
+
+    #[test]
+    fn resource_meter_scales_to_real_budget_and_ledger_updates_without_duplicating() {
+        use crate::{ChatMessage, LoopConfig};
+        let cfg = LoopConfig {
+            max_steps: 40,
+            max_transcript_chars: 140_000,
+            timeout_budget_secs: Some(1800),
+            ..LoopConfig::default()
+        };
+        let early = super::format_resource_meter(&cfg, 3, 120, 12_500).unwrap();
+        assert!(early.contains("step 4/40 (36 left)"));
+        assert!(early.contains("time 120s/1800s (1680s left)"));
+        assert!(early.contains("ctx 12.5k/140k chars"));
+        assert!(!early.contains("URGENT"));
+
+        let urgent = super::format_resource_meter(&cfg, 10, 1400, 60_000).unwrap();
+        assert!(urgent.contains("URGENT"));
+
+        let mut msgs = vec![
+            ChatMessage { role: "system".into(), content: "sys".into() },
+            ChatMessage { role: "user".into(), content: "GOAL: fix it".into() },
+        ];
+        let mut dead = Vec::new();
+        super::record_dead_end(&mut dead, 2, "bash", "gcc failed");
+        super::inject_failed_attempts_ledger(&mut msgs, 1, &dead);
+        super::record_dead_end(&mut dead, 5, "bash", "pytest failed");
+        super::inject_failed_attempts_ledger(&mut msgs, 1, &dead);
+        assert_eq!(msgs[1].content.matches("[Failed attempts ledger:").count(), 1);
+        assert!(msgs[1].content.contains("gcc failed"));
+        assert!(msgs[1].content.contains("pytest failed"));
     }
 
     #[test]

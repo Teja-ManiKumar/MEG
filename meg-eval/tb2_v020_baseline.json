@@ -1,0 +1,389 @@
+{
+  "commit": "2beecb1",
+  "model_primary": "stepfun-ai/step-5-preview",
+  "total_tasks": 89,
+  "step5_aegis_solved": 44,
+  "step5_aegis_rate_pct": 49.4,
+  "unique_meg_solved": 52,
+  "unique_meg_rate_pct": 58.4,
+  "step5_failure_buckets": {
+    "early_stream_timeout_or_rc1": 6,
+    "turn_budget_or_loop": 8,
+    "AgentTimeoutError": 22,
+    "rc0_wrong_answer": 8,
+    "VerifierTimeoutError": 1
+  },
+  "step5_solved_tasks": [
+    "bn-fit-modify",
+    "break-filter-js-from-html",
+    "build-pmars",
+    "build-pov-ray",
+    "cancel-async-tasks",
+    "cobol-modernization",
+    "compile-compcert",
+    "constraints-scheduling",
+    "count-dataset-tokens",
+    "custom-memory-heap-crash",
+    "db-wal-recovery",
+    "distribution-search",
+    "extract-elf",
+    "feal-differential-cryptanalysis",
+    "financial-document-processor",
+    "fix-code-vulnerability",
+    "fix-git",
+    "git-leak-recovery",
+    "git-multibranch",
+    "hf-model-inference",
+    "kv-store-grpc",
+    "large-scale-text-editing",
+    "log-summary-date-ranges",
+    "merge-diff-arc-agi-task",
+    "modernize-scientific-stack",
+    "multi-source-data-merger",
+    "nginx-request-logging",
+    "openssl-selfsigned-cert",
+    "portfolio-optimization",
+    "prove-plus-comm",
+    "pypi-server",
+    "pytorch-model-recovery",
+    "query-optimize",
+    "regex-log",
+    "reshard-c4-data",
+    "rstan-to-pystan",
+    "sanitize-git-repo",
+    "sparql-university",
+    "sqlite-db-truncate",
+    "sqlite-with-gcov",
+    "torch-tensor-parallelism",
+    "tune-mjcf",
+    "vulnerable-secret",
+    "winning-avg-corewars"
+  ],
+  "prior_only_solved_tasks": [
+    "build-cython-ext",
+    "code-from-image",
+    "configure-git-webserver",
+    "crack-7z-hash",
+    "largest-eigenval",
+    "llm-inference-batching-scheduler",
+    "mcmc-sampling-stan",
+    "pytorch-model-cli"
+  ],
+  "step5_failed_latest": {
+    "adaptive-rejection-sampler": {
+      "job": "tb2-aegis-step5-recA",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 2
+    },
+    "build-cython-ext": {
+      "job": "tb2-aegis-step5-w1",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 100
+    },
+    "caffe-cifar-10": {
+      "job": "tb2-aegis-step5-w1",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 45
+    },
+    "chess-best-move": {
+      "job": "tb2-aegis-step5-w1",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 46
+    },
+    "circuit-fibsqrt": {
+      "job": "tb2-aegis-step5-recA",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 1
+    },
+    "code-from-image": {
+      "job": "tb2-aegis-step5-w1",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 100
+    },
+    "configure-git-webserver": {
+      "job": "tb2-aegis-step5-w1-rec5-med",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 77
+    },
+    "crack-7z-hash": {
+      "job": "tb2-aegis-step5-w1",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 99
+    },
+    "dna-assembly": {
+      "job": "tb2-aegis-step5-recA",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 19
+    },
+    "dna-insert": {
+      "job": "tb2-aegis-step5-w1",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 0,
+      "turns": 40
+    },
+    "extract-moves-from-video": {
+      "job": "tb2-aegis-step5-w2",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 59
+    },
+    "feal-linear-cryptanalysis": {
+      "job": "tb2-aegis-step5-recB",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 18
+    },
+    "filter-js-from-html": {
+      "job": "tb2-aegis-step5-recA",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 3
+    },
+    "fix-ocaml-gc": {
+      "job": "tb2-aegis-step5-w2",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 100
+    },
+    "gcode-to-text": {
+      "job": "tb2-aegis-step5-w2",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 0,
+      "turns": 98
+    },
+    "gpt2-codegolf": {
+      "job": "tb2-aegis-step5-w2",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 90
+    },
+    "headless-terminal": {
+      "job": "tb2-aegis-step5-recB",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 9
+    },
+    "install-windows-3.11": {
+      "job": "tb2-aegis-step5-w2",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 100
+    },
+    "largest-eigenval": {
+      "job": "tb2-aegis-step5-w2",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 78
+    },
+    "llm-inference-batching-scheduler": {
+      "job": "tb2-aegis-step5-w2-rec8",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 12
+    },
+    "mailman": {
+      "job": "tb2-aegis-step5-w2-rec8",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 44
+    },
+    "make-doom-for-mips": {
+      "job": "tb2-aegis-step5-w3",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 36
+    },
+    "make-mips-interpreter": {
+      "job": "tb2-aegis-step5-w3",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 100
+    },
+    "mcmc-sampling-stan": {
+      "job": "tb2-aegis-step5-w3",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 62
+    },
+    "model-extraction-relu-logits": {
+      "job": "tb2-aegis-step5-recB",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 1
+    },
+    "mteb-leaderboard": {
+      "job": "tb2-aegis-step5-recB",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 0,
+      "turns": 41
+    },
+    "mteb-retrieve": {
+      "job": "tb2-aegis-step5-recB",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 0,
+      "turns": 7
+    },
+    "overfull-hbox": {
+      "job": "tb2-aegis-step5-w3",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 46
+    },
+    "password-recovery": {
+      "job": "tb2-aegis-step5-w3",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 0,
+      "turns": 32
+    },
+    "path-tracing": {
+      "job": "tb2-aegis-step5-w3",
+      "reward": 0.0,
+      "exc": "VerifierTimeoutError",
+      "rc": 1,
+      "turns": 25
+    },
+    "path-tracing-reverse": {
+      "job": "tb2-aegis-step5-w3",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 55
+    },
+    "polyglot-c-py": {
+      "job": "tb2-aegis-step5-polyglot-fix",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 21
+    },
+    "polyglot-rust-c": {
+      "job": "tb2-aegis-step5-w3",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 6
+    },
+    "protein-assembly": {
+      "job": "tb2-aegis-step5-w3",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 20
+    },
+    "pytorch-model-cli": {
+      "job": "tb2-aegis-step5-recB",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 0,
+      "turns": 53
+    },
+    "qemu-alpine-ssh": {
+      "job": "tb2-aegis-step5-w4",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 100
+    },
+    "qemu-startup": {
+      "job": "tb2-aegis-step5-w4",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 72
+    },
+    "raman-fitting": {
+      "job": "tb2-aegis-step5-w4",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 0,
+      "turns": 27
+    },
+    "regex-chess": {
+      "job": "tb2-aegis-step5-recA",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 1
+    },
+    "sam-cell-seg": {
+      "job": "tb2-aegis-step5-w4",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 0,
+      "turns": 88
+    },
+    "schemelike-metacircular-eval": {
+      "job": "tb2-aegis-step5-recA",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 12
+    },
+    "torch-pipeline-parallelism": {
+      "job": "tb2-aegis-step5-w4",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 64
+    },
+    "train-fasttext": {
+      "job": "tb2-aegis-step5-w4",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 82
+    },
+    "video-processing": {
+      "job": "tb2-aegis-step5-w4",
+      "reward": 0.0,
+      "exc": null,
+      "rc": 1,
+      "turns": 75
+    },
+    "write-compressor": {
+      "job": "tb2-aegis-step5-recA",
+      "reward": 0.0,
+      "exc": "AgentTimeoutError",
+      "rc": null,
+      "turns": 4
+    }
+  }
+}

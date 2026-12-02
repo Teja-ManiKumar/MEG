@@ -385,15 +385,21 @@ pub(crate) async fn run_request_detailed(
     let mut deliverable_guard =
         meg_tools::deliverable_guard::DeliverableGuard::from_goal(&request.workspace, &request.goal);
     deliverable_guard.target_paths = targets.iter().cloned().collect();
+    let timeout_budget_secs = std::env::var("MEG_TIMEOUT_BUDGET_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&v| v >= 60)
+        .unwrap_or(1800);
+    let max_transcript_chars = std::env::var("MEG_MAX_TRANSCRIPT_CHARS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|&v| v >= 16_000)
+        .unwrap_or(140_000);
     let finish_hook = if targets.is_empty() {
         None
     } else {
         Some(meg_core::finish_hook::FinishHookConfig {
-            timeout_budget_secs: std::env::var("MEG_TIMEOUT_BUDGET_SECS")
-                .ok()
-                .and_then(|v| v.trim().parse::<u64>().ok())
-                .filter(|&v| v >= 60)
-                .unwrap_or(1800),
+            timeout_budget_secs,
             max_turns: max_steps as u64,
             simulated_elapsed_secs: None,
             target_deliverables: targets,
@@ -402,9 +408,11 @@ pub(crate) async fn run_request_detailed(
     let loop_config = meg_core::LoopConfig {
         max_steps,
         workspace: Some(request.workspace.clone()),
+        max_transcript_chars,
         finish_hook,
         native_tools: !shim.tools.is_empty(),
         user_attachments: request.attachments.clone(),
+        timeout_budget_secs: Some(timeout_budget_secs),
         ..meg_core::LoopConfig::default()
     };
     let receipt_workspace = request.workspace.clone();
@@ -426,6 +434,7 @@ pub(crate) async fn run_request_detailed(
     aepn_sup.lock_contract();
     let aepn = Arc::new(std::sync::Mutex::new(aepn_sup));
     let edited_files = Arc::new(std::sync::Mutex::new(Vec::<std::path::PathBuf>::new()));
+    let stub_baselines = Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::<std::path::PathBuf, Option<String>>::new()));
     let verify_passed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let engine = ShimEngine {
         plane,
@@ -443,6 +452,7 @@ pub(crate) async fn run_request_detailed(
         sealed: sealed_manifest.clone(),
         aepn: aepn.clone(),
         edited_files: edited_files.clone(),
+        stub_baselines: stub_baselines.clone(),
         verify_cmd: extras.verify_cmd.clone(),
         require_verify: extras.require_verify,
         verify_passed: verify_passed.clone(),
@@ -476,19 +486,23 @@ pub(crate) async fn run_request_detailed(
     // Hard post-loop check: never sign a green receipt if stubs remain or --verify-cmd still fails.
     if receipt_mode != meg_tui::Mode::Plan {
         let edited_snapshot = edited_files.lock().unwrap().clone();
-        let mut final_stubs = Vec::new();
-        for p in &edited_snapshot {
-            if let Ok(text) = std::fs::read_to_string(p) {
-                final_stubs.extend(meg_tools::deliverable_guard::scan_anti_stub_and_false_zero(
-                    p, &text,
-                ));
+        let stub_mode = crate::engine::anti_stub_mode();
+        if stub_mode != "off" {
+            let baselines_snapshot = stub_baselines.lock().unwrap().clone();
+            let final_stubs = crate::engine::collect_anti_stub_delta_findings(&baselines_snapshot);
+            if !final_stubs.is_empty() {
+                if stub_mode == "observe" {
+                    eprintln!(
+                        "[meg] anti_stub observe at finish (non-blocking): {}",
+                        final_stubs.join(" | ")
+                    );
+                } else {
+                    anyhow::bail!(
+                        "ANTI_STUB_VIOLATION: unresolved stub/false-zero code remained at finish: {}",
+                        final_stubs.join(" | ")
+                    );
+                }
             }
-        }
-        if !final_stubs.is_empty() {
-            anyhow::bail!(
-                "ANTI_STUB_VIOLATION: unresolved stub/false-zero code remained at finish: {}",
-                final_stubs.join(" | ")
-            );
         }
         if let Some(cmd) = &extras.verify_cmd {
             if !verify_passed.load(std::sync::atomic::Ordering::SeqCst) {

@@ -202,7 +202,7 @@ fn bash_schema() -> Value {
         "type": "object",
         "properties": {
             "command": { "type": "string", "description": "Shell command to execute in the workspace." },
-            "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 600, "description": "Command timeout in seconds (default 60)." }
+            "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 1800, "description": "Command timeout in seconds (default 60, max 1800). Set higher for long builds, training, or VM boots instead of sleep-polling." }
         },
         "required": ["command"]
     })
@@ -276,7 +276,7 @@ fn shell_session_schema() -> Value {
             "cols": { "type": "integer", "minimum": 20, "maximum": 400, "description": "PTY columns (default 120)." },
             "rows": { "type": "integer", "minimum": 5, "maximum": 200, "description": "PTY rows (default 30)." },
             "wait_ms": { "type": "integer", "minimum": 0, "maximum": 5000, "description": "Milliseconds to collect PTY output on open/write/read." },
-            "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 600 }
+            "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 1800 }
         }
     })
 }
@@ -337,7 +337,7 @@ impl ToolRegistry {
         let cache = Arc::new(ReadCache::new());
         reg.register_with_schema(
             "bash",
-            "Run a shell command with timeout_seconds (default 60, max 600).",
+            "Run a shell command with timeout_seconds (default 60, max 1800).",
             bash_schema(),
             {
                 let ws = workspace.to_path_buf();

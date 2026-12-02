@@ -27,6 +27,7 @@ pub(crate) struct ShimEngine {
     pub(crate) sealed: Arc<meg_tools::deliverable_guard::SealedManifest>,
     pub(crate) aepn: Arc<std::sync::Mutex<meg_core::finish_hook::AepnSupervisor>>,
     pub(crate) edited_files: Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>,
+    pub(crate) stub_baselines: Arc<std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Option<String>>>>,
     pub(crate) verify_cmd: Option<String>,
     pub(crate) require_verify: bool,
     pub(crate) verify_passed: Arc<std::sync::atomic::AtomicBool>,
@@ -170,6 +171,7 @@ impl LoopEngine for ShimEngine {
         let sealed = self.sealed.clone();
         let aepn = self.aepn.clone();
         let edited_files = self.edited_files.clone();
+        let stub_baselines = self.stub_baselines.clone();
         let verify_passed = self.verify_passed.clone();
         let result = tokio::task::spawn_blocking(move || -> Result<meg_tools::ToolResult> {
             anyhow::ensure!(!cancel.is_cancelled(), "Run cancelled");
@@ -282,6 +284,17 @@ impl LoopEngine for ShimEngine {
                     }
                 }
             }
+            let pre_edit_baseline = if matches!(name.as_str(), "write_file" | "edit_file") {
+                args["path"]
+                    .as_str()
+                    .and_then(|raw_path| meg_tools::fs_tools::resolve(&workspace, raw_path).ok())
+                    .map(|resolved| {
+                        let before = std::fs::read_to_string(&resolved).ok();
+                        (resolved, before)
+                    })
+            } else {
+                None
+            };
             let checkpoint = if matches!(name.as_str(), "write_file" | "edit_file") {
                 if let Err(e) = meg_tools::journal::side_git_snapshot(&workspace, &format!("pre-{name}")) { if events.is_none() { eprintln!("[meg] warning: pre-edit shadow snapshot skipped: {e}"); } }
                 Some(meg_tools::journal::FileCheckpoint::capture(
@@ -305,6 +318,7 @@ impl LoopEngine for ShimEngine {
                         &edited_files,
                         &verify_passed,
                     );
+                    record_bash_stub_baselines(&workspace, &before, &after, &stub_baselines);
                 }
             }
             if result.ok {
@@ -314,7 +328,17 @@ impl LoopEngine for ShimEngine {
                     })?;
                     let _ = aepn.lock().unwrap().on_code_edit();
                     verify_passed.store(false, std::sync::atomic::Ordering::SeqCst);
-                    if let Some(raw_path) = args["path"].as_str() {
+                    if let Some((resolved, baseline)) = pre_edit_baseline {
+                        stub_baselines
+                            .lock()
+                            .unwrap()
+                            .entry(resolved.clone())
+                            .or_insert(baseline);
+                        let mut ef = edited_files.lock().unwrap();
+                        if !ef.contains(&resolved) {
+                            ef.push(resolved);
+                        }
+                    } else if let Some(raw_path) = args["path"].as_str() {
                         if let Ok(resolved) = meg_tools::fs_tools::resolve(&workspace, raw_path) {
                             let mut ef = edited_files.lock().unwrap();
                             if !ef.contains(&resolved) {
@@ -473,7 +497,6 @@ impl LoopEngine for ShimEngine {
         if !guidance_block.is_empty() {
             messages[0].content.push_str(&guidance_block);
         }
-        let _ = meg_core::compact_transcript(&mut messages, 1, 120_000);
         let mut raw = String::new();
         let mut shown = String::new();
         let mut callback = |delta: Delta| match delta {
@@ -536,20 +559,24 @@ impl LoopEngine for ShimEngine {
             return Ok(None);
         }
         let edited: Vec<std::path::PathBuf> = self.edited_files.lock().unwrap().clone();
-        // 1. Live Poteto anti-stub & false-zero check on every edited code file.
-        let mut stub_findings = Vec::new();
-        for path in &edited {
-            if let Ok(text) = std::fs::read_to_string(path) {
-                stub_findings.extend(meg_tools::deliverable_guard::scan_anti_stub_and_false_zero(
-                    path, &text,
-                ));
+        // 1. Diff-scoped anti-stub & false-zero check (skips pre-existing upstream lines & bulk unpacks).
+        let stub_mode = anti_stub_mode();
+        if stub_mode != "off" {
+            let baselines = self.stub_baselines.lock().unwrap().clone();
+            let stub_findings = collect_anti_stub_delta_findings(&baselines);
+            if !stub_findings.is_empty() {
+                if stub_mode == "observe" {
+                    eprintln!(
+                        "[meg] anti_stub observe (non-blocking): {}",
+                        stub_findings.join(" | ")
+                    );
+                } else {
+                    return Ok(Some(format!(
+                        "[ANTI_STUB_GATE WITHHOLD] Incomplete stub or false-zero handler detected in newly edited code:\n{}\nFix all items above and verify before declaring completion.",
+                        stub_findings.join("\n")
+                    )));
+                }
             }
-        }
-        if !stub_findings.is_empty() {
-            return Ok(Some(format!(
-                "[ANTI_STUB_GATE WITHHOLD] Incomplete stub or false-zero handler detected in edited code:\n{}\nFix all items above and verify before declaring completion.",
-                stub_findings.join("\n")
-            )));
         }
 
         // 2. Out-of-band `+OO` external verification command (30s timeout).
@@ -645,6 +672,84 @@ pub(crate) fn visible_preview(raw: &str) -> String {
 }
 
 
+
+pub(crate) fn anti_stub_mode() -> String {
+    match std::env::var("MEG_ANTI_STUB_MODE")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "off" | "0" | "false" => "off".to_string(),
+        "observe" | "warn" => "observe".to_string(),
+        _ => "enforce".to_string(),
+    }
+}
+
+pub(crate) fn collect_anti_stub_delta_findings(
+    baselines: &std::collections::BTreeMap<std::path::PathBuf, Option<String>>,
+) -> Vec<String> {
+    let mut findings = Vec::new();
+    for (path, baseline) in baselines {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            findings.extend(meg_tools::deliverable_guard::scan_anti_stub_delta(
+                path,
+                baseline.as_deref(),
+                &text,
+            ));
+        }
+    }
+    findings
+}
+
+pub(crate) fn record_bash_stub_baselines(
+    workspace: &Path,
+    before: &std::collections::BTreeMap<std::path::PathBuf, (u64, String)>,
+    after: &std::collections::BTreeMap<std::path::PathBuf, (u64, String)>,
+    stub_baselines: &std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Option<String>>>,
+) {
+    let mut created = Vec::new();
+    let mut modified = Vec::new();
+    for (path, sig) in after {
+        match before.get(path) {
+            None => created.push(path.clone()),
+            Some(prev) if prev != sig => modified.push(path.clone()),
+            _ => {}
+        }
+    }
+    // Skip bulk archive unpacks / repo clones (e.g. tar xf, git clone) so upstream
+    // source trees are never mistaken for agent-authored stubs.
+    if created.len() <= 25 {
+        let mut map = stub_baselines.lock().unwrap();
+        for p in created {
+            map.entry(p).or_insert(None);
+        }
+    }
+    if modified.len() <= 25 && workspace.join(".git").exists() {
+        let mut map = stub_baselines.lock().unwrap();
+        for p in modified {
+            if map.contains_key(&p) {
+                continue;
+            }
+            if let Ok(rel) = p.strip_prefix(workspace) {
+                let rel_git = rel.to_string_lossy().replace('\\', "/");
+                if let Ok(out) = std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(workspace)
+                    .arg("show")
+                    .arg(format!("HEAD:{rel_git}"))
+                    .output()
+                {
+                    if out.status.success() {
+                        if let Ok(head_text) = String::from_utf8(out.stdout) {
+                            map.insert(p, Some(head_text));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 pub(crate) fn record_workspace_mutations(
     before: &std::collections::BTreeMap<std::path::PathBuf, (u64, String)>,

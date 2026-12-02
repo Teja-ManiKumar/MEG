@@ -915,6 +915,49 @@ pub fn scan_anti_stub_and_false_zero(path: &std::path::Path, content: &str) -> V
     }
     findings
 }
+
+fn normalize_stub_finding(finding: &str) -> &str {
+    // Strip leading `<filename>:<line_no>: ` so line-number shifts from edits above
+    // an untouched pre-existing comment/handler do not re-trigger false positives.
+    if let Some((_, rest)) = finding.split_once(": ") {
+        rest
+    } else {
+        finding
+    }
+}
+
+/// Diff-scoped anti-stub scan: flags only stubs/false-zeros newly introduced
+/// relative to `baseline` (None = newly created file).
+pub fn scan_anti_stub_delta(
+    path: &std::path::Path,
+    baseline: Option<&str>,
+    current: &str,
+) -> Vec<String> {
+    let current_findings = scan_anti_stub_and_false_zero(path, current);
+    let Some(before) = baseline else {
+        return current_findings;
+    };
+    if current_findings.is_empty() {
+        return current_findings;
+    }
+    let mut base_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for f in scan_anti_stub_and_false_zero(path, before) {
+        *base_counts.entry(normalize_stub_finding(&f).to_string()).or_insert(0) += 1;
+    }
+    let mut delta = Vec::new();
+    for f in current_findings {
+        let key = normalize_stub_finding(&f);
+        if let Some(cnt) = base_counts.get_mut(key) {
+            if *cnt > 0 {
+                *cnt -= 1;
+                continue;
+            }
+        }
+        delta.push(f);
+    }
+    delta
+}
+
 /// Lauren Tan `.hot.*` 60-FPS frame linter: flags heap allocations and unseeded
 /// RNG inside `.hot.*` hot-loop files.
 pub fn lint_hot_frame_file(path: &std::path::Path, content: &str) -> Vec<String> {
@@ -997,6 +1040,28 @@ mod p1_10_tests {
         assert_eq!(hot_hits.len(), 2, "{hot_hits:?}");
         assert!(lint_hot_frame_file(std::path::Path::new("setup.ts"), "const r = Math.random();").is_empty());
     }
+
+        #[test]
+        fn diff_scoped_anti_stub_ignores_preexisting_upstream_todos_even_when_lines_shift() {
+            let before = "// TODO: upstream legacy note
+public class Sqlite {
+    int run() { return 1; }
+}
+";
+            let after_clean = "/* header */
+/* added */
+// TODO: upstream legacy note
+public class Sqlite {
+    int run() { return 42; }
+}
+";
+            let clean_delta = scan_anti_stub_delta(std::path::Path::new("Sqlite.java"), Some(before), after_clean);
+            assert!(clean_delta.is_empty(), "pre-existing upstream TODO must not trigger: {clean_delta:?}");
+
+            let after_new_stub = format!("{after_clean}// TODO: implement new method\n");
+            let bad_delta = scan_anti_stub_delta(std::path::Path::new("Sqlite.java"), Some(before), &after_new_stub);
+            assert_eq!(bad_delta.len(), 1, "newly added TODO must be flagged: {bad_delta:?}");
+        }
 
         #[test]
         fn adversarial_anti_stub_ignores_string_literals_and_sealed_restores() {

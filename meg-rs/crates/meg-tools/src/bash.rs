@@ -268,6 +268,14 @@ fn build_sandboxed_command(
     c.arg("-c").arg(cmd_line).current_dir(workspace);
     Ok(c)
 }
+pub fn max_timeout_secs() -> u64 {
+    std::env::var("MEG_BASH_MAX_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|n| n.clamp(60, 3600))
+        .unwrap_or(1800)
+}
+
 pub fn run(workspace: &Path, args: &Value) -> Result<String> {
     run_cancellable(workspace, args, &std::sync::atomic::AtomicBool::new(false))
 }
@@ -299,7 +307,7 @@ pub fn run_cancellable(
         .get("timeout_seconds")
         .and_then(Value::as_u64)
         .unwrap_or(60)
-        .clamp(1, 600);
+        .clamp(1, max_timeout_secs());
     let use_ps = args.get("shell").and_then(Value::as_str) == Some("powershell")
         || (cfg!(windows) && cmd_line.trim_start().starts_with("export "));
     #[cfg(windows)]
