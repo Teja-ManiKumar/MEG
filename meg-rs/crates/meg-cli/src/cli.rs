@@ -64,6 +64,15 @@ pub(crate) fn parse_cli_args(args: &[String]) -> CliCommand {
             }
             CliCommand::Attach
         }
+        Some("orchestrate") => {
+            if args
+                .get(2)
+                .is_some_and(|arg| matches!(arg.as_str(), "-h" | "--help"))
+            {
+                return CliCommand::Help;
+            }
+            CliCommand::Orchestrate
+        }
         Some(cmd) => CliCommand::Unknown(cmd.to_string()),
     }
 }
@@ -77,6 +86,7 @@ pub(crate) enum CliCommand {
     UiBridge,
     Serve,
     Attach,
+    Orchestrate,
     Help,
     Version,
     Unknown(String),
@@ -340,6 +350,7 @@ pub(crate) fn print_usage() {
     println!("  tui             Launch the interactive Workstation TUI (default)");
     println!("  run [OPTIONS] [--] <goal>  Execute headlessly (-C, -m, --pinned-model, --verify-cmd, --pair-mode, --executor-model, --reviewer-model, --delegent, --subagent-model, --json)");
     println!("  loop --check <cmd> [OPTIONS] [--] <goal>  Run verified Loop-2 outer work loop (.meg/state.json, check_cannot_fail, stall exit)");
+    println!("  orchestrate <init|validate|run|status> [OPTIONS]  Outer Aegis DAG scheduler (worktree isolation, CI/SealedManifest gates, crash-resume)");
     println!("  ui-bridge [-C <dir>]  Open NDJSON stdin/stdout protocol so any custom TUI/GUI can drive MEG");
     println!("  serve [--port N] [-C <dir>]  Start token-authenticated loopback JSON-RPC 2.0 daemon (meg-serve/v1)");
     println!("  attach --addr <host:port> --token <tok> [OPTIONS] [goal]  Attach to a running MEG daemon (one-shot or REPL)");

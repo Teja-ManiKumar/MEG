@@ -866,7 +866,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "meg-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -874,6 +874,7 @@ dependencies = [
  "meg-tools",
  "meg-tui",
  "reqwest",
+ "serde",
  "serde_json",
  "tokio",
  "uuid",
@@ -882,7 +883,7 @@ dependencies = [
 
 [[package]]
 name = "meg-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -901,7 +902,7 @@ dependencies = [
 
 [[package]]
 name = "meg-tools"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "regex",
@@ -912,7 +913,7 @@ dependencies = [
 
 [[package]]
 name = "meg-tui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "chrono",

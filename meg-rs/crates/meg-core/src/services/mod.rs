@@ -74,7 +74,7 @@ impl NativeServices {
         F: FnMut(Value),
     {
         match method {
-            "runtime.ping" => Ok(json!({ "ready": true, "version": "0.2.0", "native": true })),
+            "runtime.ping" => Ok(json!({ "ready": true, "version": env!("CARGO_PKG_VERSION"), "native": true })),
             "agents.status" => Ok(json!({ "agents": self.delegates.status() })),
             "agents.run" => self.delegates.run(&params, cancel, on_event),
             "runtime.catalog" | "skills.read" | "plugins.command" | "mcp.command"

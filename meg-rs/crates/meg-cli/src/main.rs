@@ -11,6 +11,7 @@ mod bridge;
 mod cli;
 mod engine;
 mod loop_cmd;
+mod orchestrate;
 mod runner;
 mod serve;
 mod tui_launch;
@@ -24,6 +25,7 @@ use anyhow::Result;
 use crate::bridge::run_ui_bridge;
 use crate::cli::{CliCommand, parse_cli_args, parse_loop_options, parse_run_options, print_usage};
 use crate::loop_cmd::run_loop_headless;
+use crate::orchestrate::{parse_orchestrate_options, run_orchestrate_command};
 use crate::runner::{run_goal_headless, run_worker};
 use crate::attach::{parse_attach_options, run_attach};
 use crate::serve::run_serve;
@@ -93,6 +95,20 @@ async fn main() -> Result<()> {
         CliCommand::Attach => {
             let opts = parse_attach_options(&args)?;
             run_attach(&opts).await?;
+            Ok(())
+        }
+        CliCommand::Orchestrate => {
+            let options = parse_orchestrate_options(&args)?;
+            let ws = options
+                .base
+                .cwd
+                .as_deref()
+                .unwrap_or(&workspace)
+                .canonicalize()?;
+            anyhow::ensure!(ws.is_dir(), "Workspace must be a directory");
+            if let Err(err) = run_orchestrate_command(&ws, &options).await {
+                return exit_with_terminal_code(err);
+            }
             Ok(())
         }
         CliCommand::Help => {

@@ -538,7 +538,7 @@ impl McpHost {
             json!({
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": { "name": "meg", "version": "0.2.0" }
+                "clientInfo": { "name": "meg", "version": env!("CARGO_PKG_VERSION") }
             }),
             Duration::from_secs(15),
             cancel,
