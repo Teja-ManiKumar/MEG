@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 import shlex
+import tomllib
 from pathlib import Path
 from typing import override
 
@@ -67,9 +68,45 @@ class MegAgent(BaseInstalledAgent):
             try:
                 cfg = json.loads(cfg_path.read_text(encoding="utf-8", errors="replace"))
                 agent_cfg = cfg.get("agent") or {}
-                override = agent_cfg.get("override_timeout_sec") or agent_cfg.get("max_timeout_sec")
+                override = agent_cfg.get("override_timeout_sec")
                 if override:
                     return str(int(float(override)))
+
+                mult = float(
+                    cfg.get("timeout_multiplier")
+                    or cfg.get("agent_timeout_multiplier")
+                    or 1.0
+                )
+                task_path_raw = (cfg.get("task") or {}).get("path") or ""
+                base_timeout: float | None = None
+
+                if task_path_raw:
+                    direct_toml = Path(task_path_raw) / "task.toml"
+                    candidates = [direct_toml] if direct_toml.is_file() else []
+                    if not candidates:
+                        slug = Path(task_path_raw).name
+                        cache_root = Path.home() / ".cache" / "harbor" / "tasks"
+                        if cache_root.is_dir():
+                            candidates = list(cache_root.glob(f"*/{slug}/task.toml"))
+                    for toml_path in candidates:
+                        try:
+                            data = tomllib.loads(toml_path.read_text(encoding="utf-8", errors="replace"))
+                            t_sec = (data.get("agent") or {}).get("timeout_sec")
+                            if t_sec:
+                                base_timeout = float(t_sec)
+                                break
+                        except Exception:
+                            continue
+
+                if base_timeout is not None:
+                    resolved = base_timeout * mult
+                    max_cap = agent_cfg.get("max_timeout_sec")
+                    if max_cap:
+                        resolved = min(resolved, float(max_cap))
+                    return str(max(60, int(resolved)))
+
+                if agent_cfg.get("max_timeout_sec"):
+                    return str(int(float(agent_cfg["max_timeout_sec"])))
             except Exception:
                 pass
         return "1800"
@@ -108,8 +145,8 @@ class MegAgent(BaseInstalledAgent):
             "MEG_TRUSTED_SANDBOX": "1",
             "MEG_HTTP_SEND_TIMEOUT_SECS": os.environ.get("MEG_HTTP_SEND_TIMEOUT_SECS", "90"),
             "MEG_HTTP_STREAM_TIMEOUT_SECS": "90",
-            "MEG_HTTP_TURN_TIMEOUT_SECS": os.environ.get("MEG_HTTP_TURN_TIMEOUT_SECS", "600"),
-            "MEG_HTTP_TOTAL_TURN_TIMEOUT_SECS": os.environ.get("MEG_HTTP_TOTAL_TURN_TIMEOUT_SECS", "780"),
+            "MEG_HTTP_TURN_TIMEOUT_SECS": os.environ.get("MEG_HTTP_TURN_TIMEOUT_SECS", "300"),
+            "MEG_HTTP_TOTAL_TURN_TIMEOUT_SECS": os.environ.get("MEG_HTTP_TOTAL_TURN_TIMEOUT_SECS", "720"),
             "MEG_RETRY_TRUNCATED_SSE": "1",
             "MEG_OPENAI_MAX_TOKENS": os.environ.get("MEG_OPENAI_MAX_TOKENS", "24576"),
             "MEG_REASONING_EFFORT": os.environ.get("MEG_REASONING_EFFORT", ""),
