@@ -249,6 +249,34 @@ fn glob_grep_schema() -> Value {
     })
 }
 
+fn register_context_api_schemas(registry: &mut ToolRegistry) {
+    registry.register_with_schema(
+        "collapse_history",
+        "Archive older middle turns under a named tag with a short summary to free context space.",
+        json!({
+            "type": "object",
+            "properties": {
+                "tag": { "type": "string", "description": "Short tag name for the archived turns." },
+                "summary": { "type": "string", "description": "Concise summary of key findings/state to keep in active context." },
+                "keep_recent": { "type": "integer", "minimum": 2, "maximum": 20, "description": "Number of recent messages to keep intact (default 4)." }
+            },
+            "required": ["tag", "summary"]
+        }),
+        |_| Ok("collapse_history is handled by the agent loop.".into()),
+    );
+    registry.register_with_schema(
+        "recall_archive",
+        "Retrieve previously archived turns by tag (or list available tags if tag is omitted).",
+        json!({
+            "type": "object",
+            "properties": {
+                "tag": { "type": "string", "description": "Archive tag to recall." }
+            }
+        }),
+        |_| Ok("recall_archive is handled by the agent loop.".into()),
+    );
+}
+
 fn finish_schema() -> Value {
     json!({
         "type": "object",
@@ -493,12 +521,57 @@ impl ToolRegistry {
             move |args| shell_mgr.execute(args, &shell_cancel),
         );
         let ws = workspace.to_path_buf();
+        let cancel_bash = cancel.clone();
         registry.register_with_schema(
             "bash",
             "Run a command with cancellation and timeout_seconds.",
             bash_schema(),
+            move |args| bash::run_cancellable(&ws, args, &cancel_bash),
+        );
+        if std::env::var("MEG_ASYNC_JOB").as_deref() == Ok("1") {
+            let mgr = Arc::new(crate::async_job::AsyncJobManager::new());
+            let ws_job = workspace.to_path_buf();
+            let cancel_job = cancel.clone();
+            registry.register_with_schema(
+                "run_job",
+                "Start and watch background jobs without sleep polling: {action: 'start'|'wait'|'status'|'stop', command?, job_id?, until_pattern?, until_port?, timeout_seconds?}.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "action": { "type": "string", "enum": ["start", "wait", "status", "stop"] },
+                        "command": { "type": "string" },
+                        "job_id": { "type": "string" },
+                        "until_pattern": { "type": "string" },
+                        "until_port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                        "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 1800 }
+                    },
+                    "required": ["action"]
+                }),
+                move |args| mgr.execute(&ws_job, args, Some(&cancel_job)),
+            );
+        }
+        if std::env::var("MEG_CONTEXT_API").as_deref() == Ok("1") {
+            register_context_api_schemas(&mut registry);
+        }
+        registry
+    }
+
+    /// Minimal Freehand-style toolset (arXiv:2612.02442): single `bash` tool with model-set timeout.
+    pub fn with_freehand_cancellable(
+        workspace: &std::path::Path,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        let mut registry = Self::new();
+        let ws = workspace.to_path_buf();
+        registry.register_with_schema(
+            "bash",
+            "Run a shell command with model-chosen timeout_seconds (default 60, max 1800).",
+            bash_schema(),
             move |args| bash::run_cancellable(&ws, args, &cancel),
         );
+        if std::env::var("MEG_CONTEXT_API").as_deref() == Ok("1") {
+            register_context_api_schemas(&mut registry);
+        }
         registry
     }
 

@@ -357,8 +357,14 @@ pub(crate) async fn run_request_detailed(
             }
         }
     }
+    let freehand_mode = std::env::var("MEG_HARNESS_MODE")
+        .map(|v| v.trim().eq_ignore_ascii_case("freehand"))
+        .unwrap_or(false);
+    let context_api = std::env::var("MEG_CONTEXT_API").as_deref() == Ok("1");
     let strict_core_six = std::env::var("MEG_CORE_SIX").as_deref() == Ok("1");
-    let registry = Arc::new(if strict_core_six {
+    let registry = Arc::new(if freehand_mode {
+        ToolRegistry::with_freehand_cancellable(&request.workspace, request.cancel.0.clone())
+    } else if strict_core_six {
         ToolRegistry::with_core_six_cancellable(&request.workspace, request.cancel.0.clone())
     } else {
         ToolRegistry::with_cancellation(&request.workspace, request.cancel.0.clone())
@@ -395,7 +401,7 @@ pub(crate) async fn run_request_detailed(
         .and_then(|v| v.trim().parse::<usize>().ok())
         .filter(|&v| v >= 16_000)
         .unwrap_or(140_000);
-    let finish_hook = if targets.is_empty() {
+    let finish_hook = if freehand_mode || targets.is_empty() {
         None
     } else {
         Some(meg_core::finish_hook::FinishHookConfig {
@@ -413,6 +419,8 @@ pub(crate) async fn run_request_detailed(
         native_tools: !shim.tools.is_empty(),
         user_attachments: request.attachments.clone(),
         timeout_budget_secs: Some(timeout_budget_secs),
+        freehand_mode,
+        context_api,
         ..meg_core::LoopConfig::default()
     };
     let receipt_workspace = request.workspace.clone();

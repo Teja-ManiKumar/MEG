@@ -268,7 +268,7 @@ impl LoopEngine for ShimEngine {
                         }
                     }
                 }
-            } else if matches!(name.as_str(), "bash" | "shell_session") && !unlock {
+            } else if matches!(name.as_str(), "bash" | "shell_session" | "run_job") && !unlock {
                 if let Some(cmd) = args.get("command").or_else(|| args.get("cmd")).or_else(|| args.get("input")).and_then(|v| v.as_str()) {
                     let g = guard.lock().unwrap();
                     if let Some(blocked) = g.check_bash(cmd) {
@@ -303,7 +303,7 @@ impl LoopEngine for ShimEngine {
             } else {
                 None
             };
-            let pre_bash_snap = if matches!(name.as_str(), "bash" | "shell_session") {
+            let pre_bash_snap = if matches!(name.as_str(), "bash" | "shell_session" | "run_job") {
                 snapshot_workspace_files(&workspace)
             } else {
                 None
@@ -674,16 +674,23 @@ pub(crate) fn visible_preview(raw: &str) -> String {
 
 
 pub(crate) fn anti_stub_mode() -> String {
-    match std::env::var("MEG_ANTI_STUB_MODE")
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "off" | "0" | "false" => "off".to_string(),
-        "observe" | "warn" => "observe".to_string(),
-        _ => "enforce".to_string(),
+    if let Ok(raw) = std::env::var("MEG_ANTI_STUB_MODE") {
+        let trimmed = raw.trim().to_ascii_lowercase();
+        if !trimmed.is_empty() {
+            return match trimmed.as_str() {
+                "off" | "0" | "false" => "off".to_string(),
+                "observe" | "warn" => "observe".to_string(),
+                _ => "enforce".to_string(),
+            };
+        }
     }
+    if std::env::var("MEG_HARNESS_MODE")
+        .map(|v| v.trim().eq_ignore_ascii_case("freehand"))
+        .unwrap_or(false)
+    {
+        return "observe".to_string();
+    }
+    "enforce".to_string()
 }
 
 pub(crate) fn collect_anti_stub_delta_findings(

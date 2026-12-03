@@ -58,6 +58,22 @@ class MegAgent(BaseInstalledAgent):
                 user="root",
             )
 
+
+    def _resolve_timeout_budget_secs(self) -> str:
+        if os.environ.get("MEG_TIMEOUT_BUDGET_SECS"):
+            return os.environ["MEG_TIMEOUT_BUDGET_SECS"]
+        cfg_path = self.logs_dir.parent / "config.json"
+        if cfg_path.is_file():
+            try:
+                cfg = json.loads(cfg_path.read_text(encoding="utf-8", errors="replace"))
+                agent_cfg = cfg.get("agent") or {}
+                override = agent_cfg.get("override_timeout_sec") or agent_cfg.get("max_timeout_sec")
+                if override:
+                    return str(int(float(override)))
+            except Exception:
+                pass
+        return "1800"
+
     @override
     async def run(
         self,
@@ -83,9 +99,12 @@ class MegAgent(BaseInstalledAgent):
             "MEG_TRACE_FILE": "/logs/agent/meg_trace.jsonl",
             "MEG_BASH_MAX_OUTPUT": "24000",
             "MEG_DISABLE_READ_CACHE": "1",
-            "MEG_TIMEOUT_BUDGET_SECS": os.environ.get("MEG_TIMEOUT_BUDGET_SECS", "1800"),
+            "MEG_TIMEOUT_BUDGET_SECS": self._resolve_timeout_budget_secs(),
             "MEG_BASH_MAX_TIMEOUT_SECS": os.environ.get("MEG_BASH_MAX_TIMEOUT_SECS", "1800"),
             "MEG_ANTI_STUB_MODE": os.environ.get("MEG_ANTI_STUB_MODE", "enforce"),
+            "MEG_ASYNC_JOB": os.environ.get("MEG_ASYNC_JOB", "0"),
+            "MEG_CONTEXT_API": os.environ.get("MEG_CONTEXT_API", "0"),
+            "MEG_HARNESS_MODE": os.environ.get("MEG_HARNESS_MODE", "guided"),
             "MEG_TRUSTED_SANDBOX": "1",
             "MEG_HTTP_SEND_TIMEOUT_SECS": os.environ.get("MEG_HTTP_SEND_TIMEOUT_SECS", "90"),
             "MEG_HTTP_STREAM_TIMEOUT_SECS": "90",

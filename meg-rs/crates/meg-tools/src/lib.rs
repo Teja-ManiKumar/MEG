@@ -1,5 +1,6 @@
 //! Workspace-confined file tools, bounded search, grep, worktrees, security guards, ledger, and cancellable shell execution.
 
+pub mod async_job;
 pub mod bash;
 pub mod deliverable_guard;
 pub mod edit;

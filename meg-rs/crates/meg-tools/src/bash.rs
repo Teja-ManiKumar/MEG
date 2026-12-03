@@ -74,7 +74,7 @@ fn spawn_detached(cmd: &mut Command) -> Result<std::process::Child> {
 }
 
 #[cfg(windows)]
-fn kill_tree(pid: u32) {
+pub(crate) fn kill_tree(pid: u32) {
     let _ = Command::new("taskkill")
         .args(["/PID", &pid.to_string(), "/T", "/F"])
         .stdout(Stdio::null())
@@ -83,7 +83,7 @@ fn kill_tree(pid: u32) {
 }
 
 #[cfg(unix)]
-fn kill_tree(pid: u32) {
+pub(crate) fn kill_tree(pid: u32) {
     // Guard against pid 0 (caller's process group) and pid 1 (container init / kill(-1) broadcast).
     if pid <= 1 {
         return;
@@ -228,7 +228,7 @@ impl Drop for ProcessJob {
 }
 
 
-fn build_sandboxed_command(
+pub(crate) fn build_sandboxed_command(
     workspace: &Path,
     cmd_line: &str,
     use_powershell: bool,
