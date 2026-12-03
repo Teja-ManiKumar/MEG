@@ -589,6 +589,11 @@ impl ShimClient {
             {
                 if let Some(obj) = body.as_object_mut() {
                     obj.insert("reasoning_effort".into(), Value::String("low".into()));
+                    if let Some(cur) = obj.get("max_tokens").and_then(|v| v.as_u64()) {
+                        if cur > 6144 {
+                            obj.insert("max_tokens".into(), json!(6144));
+                        }
+                    }
                 }
             }
             let send_fut = self
