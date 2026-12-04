@@ -405,6 +405,7 @@ pub async fn run_loop_with_config(
     let mut outcomes = Vec::new();
     let mut malformed_replies = 0usize;
     let mut finish_reprompt_count = 0u32;
+    let mut prose_reprompt_count: usize = 0;
     let mut verify_withholds_used = 0u32;
     let mut last_call_sig: Option<String> = None;
     let mut consecutive_same_call = 0usize;
@@ -607,26 +608,7 @@ pub async fn run_loop_with_config(
                     if let Some(verdict) =
                         check_finish_gate(config, started, step as u64, finish_reprompt_count)
                     {
-                        let elapsed_s = started.elapsed().as_secs();
-                        let budget_s = config
-                            .timeout_budget_secs
-                            .or_else(|| config.finish_hook.as_ref().map(|fh| fh.timeout_budget_secs))
-                            .unwrap_or(1800);
-                        let effective_reprompt = verdict.reprompt.or_else(|| {
-                            if config.native_tools
-                                && finish_reprompt_count == 0
-                                && step + 1 < config.max_steps
-                                && elapsed_s < budget_s * 90 / 100
-                            {
-                                Some(format!(
-                                    "You replied with prose instead of calling a tool, and required deliverables are not ready yet ({}). Invoke tools now to write and verify deliverables before finishing.",
-                                    verdict.detail
-                                ))
-                            } else {
-                                None
-                            }
-                        });
-                        if let Some(reprompt) = effective_reprompt {
+                        if let Some(reprompt) = verdict.reprompt {
                             finish_reprompt_count += 1;
                             messages.push(ChatMessage {
                                 role: "assistant".into(),
@@ -1015,10 +997,45 @@ pub async fn run_loop_with_config(
                         Value::String(s) => s.clone(),
                         other => other.to_string(),
                     };
+                    if config.native_tools
+                        && prose_reprompt_count < 2
+                        && step + 1 < config.max_steps
+                        && looks_like_interim_plan(&answer)
+                    {
+                        prose_reprompt_count += 1;
+                        messages.push(ChatMessage {
+                            role: "assistant".into(),
+                            content: raw.clone(),
+                        });
+                        messages.push(ChatMessage {
+                            role: "user".into(),
+                            content: "You replied with planning prose instead of calling a tool. Do not narrate next steps without acting ? invoke tools now to implement and verify the task, and call finish only when all deliverables are ready.".into(),
+                        });
+                        continue;
+                    }
                     if let Some(verdict) =
                         check_finish_gate(config, started, step as u64, finish_reprompt_count)
                     {
-                        if let Some(reprompt) = verdict.reprompt {
+                        let elapsed_s = started.elapsed().as_secs();
+                        let budget_s = config
+                            .timeout_budget_secs
+                            .or_else(|| config.finish_hook.as_ref().map(|fh| fh.timeout_budget_secs))
+                            .unwrap_or(1800);
+                        let effective_reprompt = verdict.reprompt.or_else(|| {
+                            if config.native_tools
+                                && finish_reprompt_count == 0
+                                && step + 1 < config.max_steps
+                                && elapsed_s < budget_s * 90 / 100
+                            {
+                                Some(format!(
+                                    "You replied with prose instead of calling a tool, and required deliverables are not ready yet ({}). Invoke tools now to write and verify deliverables before finishing.",
+                                    verdict.detail
+                                ))
+                            } else {
+                                None
+                            }
+                        });
+                        if let Some(reprompt) = effective_reprompt {
                             finish_reprompt_count += 1;
                             messages.push(ChatMessage {
                                 role: "assistant".into(),
@@ -1502,6 +1519,30 @@ fn looks_like_broken_tool_attempt(raw: &str) -> bool {
     trimmed.starts_with('{')
         || trimmed.starts_with("```json")
         || contains_leaked_tool_markup(raw)
+}
+
+fn looks_like_interim_plan(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 600 || trimmed.contains("```") {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let plan_cues = [
+        "let me ",
+        "let's ",
+        "i'll ",
+        "i will ",
+        "i am going to ",
+        "i'm going to ",
+        "next, i'll",
+        "next, i will",
+        "first, let",
+        "now let me",
+        "now let's",
+        "work out the ",
+        "prototype the ",
+    ];
+    plan_cues.iter().any(|cue| lower.contains(cue))
 }
 
 fn preview_chars(s: &str, max_chars: usize) -> String {
@@ -2118,6 +2159,22 @@ mod production_loop_regressions {
         )
         .unwrap();
         assert!(recalled.contains("secret_finding_xyz"));
+    }
+
+    #[test]
+    fn interim_planning_prose_detected_without_catching_final_answers() {
+        assert!(super::looks_like_interim_plan(
+            "Let me work out the math first, then prototype the solver."
+        ));
+        assert!(super::looks_like_interim_plan(
+            "I'll inspect /app/main.py next and run the tests."
+        ));
+        assert!(!super::looks_like_interim_plan(
+            "Done. Updated /app/main.py and verified all 6 pytest checks pass."
+        ));
+        assert!(!super::looks_like_interim_plan(
+            "Here is the Rust function:\n```rust\nfn add(a: i32, b: i32) -> i32 { a + b }\n```"
+        ));
     }
 
     #[test]

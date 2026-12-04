@@ -130,7 +130,7 @@ fn parse_anchor(anchor: &str) -> Result<(usize, String)> {
     let (num_s, hash_s) = anchor
         .trim()
         .split_once('#')
-        .ok_or_else(|| anyhow::anyhow!("invalid hashline anchor '{anchor}': expected '<line>#<3-hex>'"))?;
+        .ok_or_else(|| anyhow::anyhow!("invalid hashline anchor '{anchor}': expected '<line>#<3-hex>' from read_file(..., hashlines=true). Either re-read with hashlines=true, or use {{path, old_string, new_string}} instead of 'edits'."))?;
     let line_no: usize = num_s
         .parse()
         .map_err(|_| anyhow::anyhow!("invalid line number in anchor '{anchor}'"))?;
@@ -483,11 +483,11 @@ pub fn str_replace(workspace: &Path, args: &Value) -> Result<String> {
     let old = args
         .get("old_string")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow::anyhow!("missing 'old_string'"))?;
+        .ok_or_else(|| anyhow::anyhow!("missing 'old_string': pass {{path, old_string, new_string}} for exact replacement, or {{path, edits: [{{start_anchor: '<line>#<3-hex>', new_content}}]}} using read_file(..., hashlines=true), or use write_file / python3 via bash"))?;
     let new = args
         .get("new_string")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow::anyhow!("missing 'new_string'"))?;
+        .ok_or_else(|| anyhow::anyhow!("missing 'new_string': pass {{path, old_string, new_string}} for exact replacement, or use write_file"))?;
     let replace_all = args
         .get("replace_all")
         .and_then(|v| v.as_bool())
