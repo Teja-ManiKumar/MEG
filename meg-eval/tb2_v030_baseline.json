@@ -1,0 +1,302 @@
+{
+  "version": "v0.3.0",
+  "commit": "25b7365",
+  "model": "stepfun-ai/step-5-preview",
+  "dataset": "terminal-bench@2.0",
+  "generated_at_utc": "2026-12-06T18:50:39.695316+00:00",
+  "total_tasks": 89,
+  "step5_solved_count": 36,
+  "step5_pass_rate": 0.4045,
+  "v020_baseline_count": 44,
+  "combined_unique_count": 47,
+  "gained_over_v020": [
+    "build-cython-ext",
+    "fix-ocaml-gc",
+    "mteb-leaderboard"
+  ],
+  "regressed_vs_v020": [
+    "cancel-async-tasks",
+    "cobol-modernization",
+    "custom-memory-heap-crash",
+    "distribution-search",
+    "portfolio-optimization",
+    "query-optimize",
+    "regex-log",
+    "reshard-c4-data",
+    "sanitize-git-repo",
+    "tune-mjcf",
+    "winning-avg-corewars"
+  ],
+  "runs_included": [
+    "tb2-v030-step5-med-check3",
+    "tb2-v030-step5-rec1",
+    "tb2-v030-step5-rec2",
+    "tb2-v030-step5-rec3",
+    "tb2-v030-step5-recheck2",
+    "tb2-v030-step5-sanity5",
+    "tb2-v030-step5-w1",
+    "tb2-v030-step5-w1-retry3",
+    "tb2-v030-step5-w2",
+    "tb2-v030-step5-w2-fix3",
+    "tb2-v030-step5-w3",
+    "tb2-v030-step5-w4",
+    "tb2-v030-step5-w4b",
+    "tb2-v030-step5-w5a",
+    "tb2-v030-step5-w5b",
+    "tb2-v030-step5-w5c",
+    "tb2-v030-step5-w6a",
+    "tb2-v030-step5-w6b"
+  ],
+  "step5_solved_tasks": [
+    "bn-fit-modify",
+    "break-filter-js-from-html",
+    "build-cython-ext",
+    "build-pmars",
+    "build-pov-ray",
+    "compile-compcert",
+    "constraints-scheduling",
+    "count-dataset-tokens",
+    "db-wal-recovery",
+    "extract-elf",
+    "feal-differential-cryptanalysis",
+    "financial-document-processor",
+    "fix-code-vulnerability",
+    "fix-git",
+    "fix-ocaml-gc",
+    "git-leak-recovery",
+    "git-multibranch",
+    "hf-model-inference",
+    "kv-store-grpc",
+    "large-scale-text-editing",
+    "log-summary-date-ranges",
+    "merge-diff-arc-agi-task",
+    "modernize-scientific-stack",
+    "mteb-leaderboard",
+    "multi-source-data-merger",
+    "nginx-request-logging",
+    "openssl-selfsigned-cert",
+    "prove-plus-comm",
+    "pypi-server",
+    "pytorch-model-recovery",
+    "rstan-to-pystan",
+    "sparql-university",
+    "sqlite-db-truncate",
+    "sqlite-with-gcov",
+    "torch-tensor-parallelism",
+    "vulnerable-secret"
+  ],
+  "step5_failed_latest": {
+    "adaptive-rejection-sampler": {
+      "run": "tb2-v030-step5-w1",
+      "reason": "Error: Model stream exceeded total turn timeout of 450 seconds"
+    },
+    "caffe-cifar-10": {
+      "run": "tb2-v030-step5-w1",
+      "reason": "AgentTimeoutError"
+    },
+    "cancel-async-tasks": {
+      "run": "tb2-v030-step5-w1-retry3",
+      "reason": "AgentTimeoutError"
+    },
+    "chess-best-move": {
+      "run": "tb2-v030-step5-w1",
+      "reason": "AgentTimeoutError"
+    },
+    "circuit-fibsqrt": {
+      "run": "tb2-v030-step5-w1-retry3",
+      "reason": "Error: Model stream exceeded total turn timeout of 360 seconds"
+    },
+    "cobol-modernization": {
+      "run": "tb2-v030-step5-w1",
+      "reason": "AgentTimeoutError"
+    },
+    "code-from-image": {
+      "run": "tb2-v030-step5-w1",
+      "reason": "AgentTimeoutError"
+    },
+    "configure-git-webserver": {
+      "run": "tb2-v030-step5-w1",
+      "reason": "AgentTimeoutError"
+    },
+    "crack-7z-hash": {
+      "run": "tb2-v030-step5-w2",
+      "reason": "AgentTimeoutError"
+    },
+    "custom-memory-heap-crash": {
+      "run": "tb2-v030-step5-w2",
+      "reason": "Error: Turn budget exhausted after 100 steps; no final answer was produced"
+    },
+    "distribution-search": {
+      "run": "tb2-v030-step5-w2-fix3",
+      "reason": "Error: Model stream exceeded total turn timeout of 450 seconds"
+    },
+    "dna-assembly": {
+      "run": "tb2-v030-step5-w2",
+      "reason": "AgentTimeoutError"
+    },
+    "dna-insert": {
+      "run": "tb2-v030-step5-w2",
+      "reason": "verifier_fail"
+    },
+    "extract-moves-from-video": {
+      "run": "tb2-v030-step5-w2",
+      "reason": "AgentTimeoutError"
+    },
+    "feal-linear-cryptanalysis": {
+      "run": "tb2-v030-step5-w2",
+      "reason": "Error: Model stream exceeded total turn timeout of 450 seconds"
+    },
+    "filter-js-from-html": {
+      "run": "tb2-v030-step5-sanity5",
+      "reason": "Error: Model stream exceeded total turn timeout of 600 seconds"
+    },
+    "gcode-to-text": {
+      "run": "tb2-v030-step5-w3",
+      "reason": "AgentTimeoutError"
+    },
+    "gpt2-codegolf": {
+      "run": "tb2-v030-step5-w3",
+      "reason": "AgentTimeoutError"
+    },
+    "headless-terminal": {
+      "run": "tb2-v030-step5-w3",
+      "reason": "AgentTimeoutError"
+    },
+    "install-windows-3.11": {
+      "run": "tb2-v030-step5-w3",
+      "reason": "Error: Turn budget exhausted after 100 steps; no final answer was produced"
+    },
+    "largest-eigenval": {
+      "run": "tb2-v030-step5-w3",
+      "reason": "AgentTimeoutError"
+    },
+    "llm-inference-batching-scheduler": {
+      "run": "tb2-v030-step5-w3",
+      "reason": "AgentTimeoutError"
+    },
+    "mailman": {
+      "run": "tb2-v030-step5-w3",
+      "reason": "Error: Turn budget exhausted after 100 steps; no final answer was produced"
+    },
+    "make-doom-for-mips": {
+      "run": "tb2-v030-step5-w3",
+      "reason": "AgentTimeoutError"
+    },
+    "make-mips-interpreter": {
+      "run": "tb2-v030-step5-w3",
+      "reason": "AgentTimeoutError"
+    },
+    "mcmc-sampling-stan": {
+      "run": "tb2-v030-step5-w4b",
+      "reason": "AgentTimeoutError"
+    },
+    "model-extraction-relu-logits": {
+      "run": "tb2-v030-step5-w4b",
+      "reason": "Error: Model stream exceeded total turn timeout of 600 seconds"
+    },
+    "mteb-retrieve": {
+      "run": "tb2-v030-step5-w4",
+      "reason": "verifier_fail"
+    },
+    "overfull-hbox": {
+      "run": "tb2-v030-step5-w4",
+      "reason": "AgentTimeoutError"
+    },
+    "password-recovery": {
+      "run": "tb2-v030-step5-w4",
+      "reason": "Error: Model stream exceeded total turn timeout of 450 seconds"
+    },
+    "path-tracing": {
+      "run": "tb2-v030-step5-w4",
+      "reason": "Error: Model stream exceeded total turn timeout of 450 seconds"
+    },
+    "path-tracing-reverse": {
+      "run": "tb2-v030-step5-w4",
+      "reason": "Error: Model stream exceeded total turn timeout of 450 seconds"
+    },
+    "polyglot-c-py": {
+      "run": "tb2-v030-step5-sanity5",
+      "reason": "AgentTimeoutError"
+    },
+    "polyglot-rust-c": {
+      "run": "tb2-v030-step5-w4",
+      "reason": "Error: Model stream exceeded total turn timeout of 450 seconds"
+    },
+    "portfolio-optimization": {
+      "run": "tb2-v030-step5-w4",
+      "reason": "Error: Model stream exceeded total turn timeout of 450 seconds"
+    },
+    "protein-assembly": {
+      "run": "tb2-v030-step5-w5a",
+      "reason": "Error: Turn budget exhausted after 100 steps; no final answer was produced"
+    },
+    "pytorch-model-cli": {
+      "run": "tb2-v030-step5-w5a",
+      "reason": "AgentTimeoutError"
+    },
+    "qemu-alpine-ssh": {
+      "run": "tb2-v030-step5-w5b",
+      "reason": "AgentTimeoutError"
+    },
+    "qemu-startup": {
+      "run": "tb2-v030-step5-sanity5",
+      "reason": "AgentTimeoutError"
+    },
+    "query-optimize": {
+      "run": "tb2-v030-step5-w5b",
+      "reason": "AgentTimeoutError"
+    },
+    "raman-fitting": {
+      "run": "tb2-v030-step5-w5b",
+      "reason": "verifier_fail"
+    },
+    "regex-chess": {
+      "run": "tb2-v030-step5-w5b",
+      "reason": "Error: Model stream exceeded total turn timeout of 600 seconds"
+    },
+    "regex-log": {
+      "run": "tb2-v030-step5-w5b",
+      "reason": "Error: Model stream exceeded total turn timeout of 600 seconds"
+    },
+    "reshard-c4-data": {
+      "run": "tb2-v030-step5-w5c",
+      "reason": "Error: Model stream exceeded total turn timeout of 600 seconds"
+    },
+    "sam-cell-seg": {
+      "run": "tb2-v030-step5-w5c",
+      "reason": "Error: No model data received for 90 seconds"
+    },
+    "sanitize-git-repo": {
+      "run": "tb2-v030-step5-w5c",
+      "reason": "AgentTimeoutError"
+    },
+    "schemelike-metacircular-eval": {
+      "run": "tb2-v030-step5-w5c",
+      "reason": "AgentTimeoutError"
+    },
+    "torch-pipeline-parallelism": {
+      "run": "tb2-v030-step5-w6a",
+      "reason": "AgentTimeoutError"
+    },
+    "train-fasttext": {
+      "run": "tb2-v030-step5-sanity5",
+      "reason": "AgentTimeoutError"
+    },
+    "tune-mjcf": {
+      "run": "tb2-v030-step5-w6a",
+      "reason": "Error: Turn budget exhausted after 100 steps; no final answer was produced"
+    },
+    "video-processing": {
+      "run": "tb2-v030-step5-w6b",
+      "reason": "Error: Turn budget exhausted after 100 steps; no final answer was produced"
+    },
+    "winning-avg-corewars": {
+      "run": "tb2-v030-step5-w6b",
+      "reason": "verifier_fail"
+    },
+    "write-compressor": {
+      "run": "tb2-v030-step5-w6b",
+      "reason": "Error: Model stream exceeded total turn timeout of 600 seconds"
+    }
+  }
+}
