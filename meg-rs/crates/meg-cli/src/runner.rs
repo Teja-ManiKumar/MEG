@@ -870,6 +870,7 @@ pub(crate) async fn run_request_detailed(
         casual_chat,
         hooks,
         frozen_system_suffix: std::sync::OnceLock::new(),
+        injected_rules: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
         builtin_verify_withholds: std::sync::atomic::AtomicUsize::new(0),
         stop_hook_blocks: std::sync::atomic::AtomicUsize::new(0),
         next_tool: std::sync::atomic::AtomicUsize::new(1),

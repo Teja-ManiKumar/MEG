@@ -223,6 +223,13 @@ command_table![
         true
     ),
     (
+        Import,
+        "/import",
+        "Import rules & skills from .claude/.codex/.cursor/.agents/.pi/.opencode/.gemini",
+        true,
+        true
+    ),
+    (
         Todo,
         "/todo",
         "View, add, complete or clear task items",
@@ -466,10 +473,93 @@ impl Controller {
             Undo => { let result = meg_tools::journal::undo(std::path::Path::new(&self.state.cwd))?; self.system(result); }
             Agent=>{if args.is_empty(){self.system(format!("Main agent: {}\n{}\nRun /agent <planner|researcher|reviewer> <task> for a real read-only worker.",if self.state.busy{"running"}else{"idle"},self.state.subagents.iter().map(|(n,s)|format!("{n}: {s}")).collect::<Vec<_>>().join("\n")));}else{let(role,task)=args.split_once(char::is_whitespace).context("Usage: /agent <planner|researcher|reviewer> <task>")?;let request=self.state.run_request(task.into());let role_model=match role.to_ascii_lowercase().as_str(){"researcher"=>self.state.ui_config.roles.researcher.clone(),"planner"=>self.state.ui_config.roles.planner.clone(),"reviewer"=>self.state.ui_config.roles.reviewer.clone().or_else(||self.state.reviewer_model.clone()),_=>None}.unwrap_or_else(||request.model.clone());self.invoke_service("agents.run",serde_json::json!({"role":role,"task":task,"worker":{"provider":request.provider,"model":role_model,"base_url":request.base_url,"effort":request.effort}}))?;}}
             Memory => {
-                let path = self.store.as_ref().context("Workspace storage unavailable")?.root.join("notes.json");
-                let mut notes: Vec<String> = if path.exists() { serde_json::from_slice(&std::fs::read(&path)?)? } else { Vec::new() };
-                if let Some(note) = args.strip_prefix("add ") { notes.push(note.into()); atomic_json(&path,&notes)?; self.system("Workspace note saved."); }
-                else { let query = args.strip_prefix("search ").unwrap_or(args).to_lowercase(); self.system(notes.iter().filter(|n| n.to_lowercase().contains(&query)).map(|n| format!("• {n}")).collect::<Vec<_>>().join("\n")); }
+                use meg_core::memory;
+                let ws = std::path::Path::new(&self.state.cwd);
+                let trimmed = args.trim();
+                let (sub, rest) = trimmed
+                    .split_once(char::is_whitespace)
+                    .unwrap_or((trimmed, ""));
+                match sub.to_ascii_lowercase().as_str() {
+                    "" | "status" => {
+                        let s = memory::summary(ws);
+                        self.system(format!(
+                            "Engineered Memory ({}):\n\
+                             - Bucket 1 (Boot-frozen .meg/RULES.md): {}/{} chars\n\
+                             - Bucket 2A (Lazy path rules .meg/rules/*.md): {} file(s) (0 boot tokens)\n\
+                             - Bucket 2B (Facts .meg/memory/facts.json): {} fact(s)\n\
+                             - Bucket 3 (Log .meg/memory/log.jsonl): {} entry(s)\n\n\
+                             Commands: /memory rule <text> | /memory rules | /memory fact <k>=<v> | /memory facts | /memory forget <k> | /memory add <note> | /memory search <query>",
+                            ws.join(".meg").display(),
+                            s.boot_rules_chars,
+                            s.boot_rules_cap,
+                            s.scoped_rules_count,
+                            s.facts_count,
+                            s.log_count
+                        ));
+                    }
+                    "rule" => {
+                        let chars = memory::append_project_rule(ws, rest)?;
+                        self.system(format!(
+                            "Saved boot rule to .meg/RULES.md ({chars}/{} chars).",
+                            memory::MAX_BOOT_RULES_CHARS
+                        ));
+                    }
+                    "rules" => {
+                        let body = std::fs::read_to_string(memory::rules_path(ws))
+                            .unwrap_or_else(|_| "(no .meg/RULES.md yet)".into());
+                        self.system(body.trim().to_string());
+                    }
+                    "fact" => {
+                        let (k, v) = rest
+                            .split_once('=')
+                            .or_else(|| rest.split_once(char::is_whitespace))
+                            .context("Usage: /memory fact <key>=<value>")?;
+                        let updated = memory::set_fact(ws, k, v)?;
+                        let verb = if updated { "Updated" } else { "Saved" };
+                        self.system(format!("{verb} fact `{}` in .meg/memory/facts.json.", k.trim().to_ascii_lowercase()));
+                    }
+                    "facts" => {
+                        let facts = memory::load_facts(ws);
+                        if facts.is_empty() {
+                            self.system("No facts stored (.meg/memory/facts.json). Use /memory fact <key>=<value>.");
+                        } else {
+                            let lines = facts
+                                .into_iter()
+                                .map(|(k, v)| format!("? {k} = {v}"))
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            self.system(lines);
+                        }
+                    }
+                    "forget" => {
+                        anyhow::ensure!(!rest.trim().is_empty(), "Usage: /memory forget <key>");
+                        if memory::delete_fact(ws, rest)? {
+                            self.system(format!("Removed fact `{}`.", rest.trim().to_ascii_lowercase()));
+                        } else {
+                            self.system(format!("Fact `{}` not found.", rest.trim().to_ascii_lowercase()));
+                        }
+                    }
+                    "add" => {
+                        memory::append_log(ws, rest)?;
+                        self.system("Workspace note saved.");
+                    }
+                    "search" => {
+                        let hits = memory::search_all(ws, rest);
+                        if hits.is_empty() {
+                            self.system("No matching memory entries.");
+                        } else {
+                            self.system(hits.into_iter().map(|h| format!("? {h}")).collect::<Vec<_>>().join("\n"));
+                        }
+                    }
+                    _ => {
+                        let hits = memory::search_all(ws, trimmed);
+                        if hits.is_empty() {
+                            self.system("No matching memory entries.");
+                        } else {
+                            self.system(hits.into_iter().map(|h| format!("? {h}")).collect::<Vec<_>>().join("\n"));
+                        }
+                    }
+                }
             }
             Goal => {
                 use anyhow::Context as _;
@@ -604,6 +694,39 @@ impl Controller {
                         ));
                     }
                 }
+            }
+            Import => {
+                let ws = std::path::Path::new(&self.state.cwd);
+                let filter = args.trim();
+                let filter_opt = if filter.is_empty() { None } else { Some(filter) };
+                let rep = meg_core::memory::import_ecosystem(ws, filter_opt)?;
+                let mut lines = vec![format!(
+                    "Ecosystem import complete (read-only scan of {}):",
+                    ws.display()
+                )];
+                lines.push(format!(
+                    "- Imported: {} scoped rule(s), {} skill(s), {} doc(s) (skipped {} already present)",
+                    rep.rules_imported, rep.skills_imported, rep.docs_imported, rep.skipped_existing
+                ));
+                if !rep.native_detected.is_empty() {
+                    lines.push(format!(
+                        "- Native guidance already active: {}",
+                        rep.native_detected.join(", ")
+                    ));
+                }
+                if !rep.mcp_detected.is_empty() {
+                    lines.push(format!(
+                        "- External MCP configs detected: {}",
+                        rep.mcp_detected.join("; ")
+                    ));
+                }
+                if !rep.details.is_empty() {
+                    lines.push(String::new());
+                    for d in rep.details.iter().take(20) {
+                        lines.push(format!("  ? {d}"));
+                    }
+                }
+                self.system(lines.join("\n"));
             }
             Todo => {
                 if let Some(task) = args.strip_prefix("add ") { self.state.plan_steps.push((false,task.into())); }

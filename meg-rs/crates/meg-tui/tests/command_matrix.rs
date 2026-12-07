@@ -136,7 +136,7 @@ fn every_advertised_command_reaches_its_implementation_and_local_commands_stay_l
         0,
         "local commands must not invoke the model"
     );
-    assert!(root.join(".meg/tui/notes.json").is_file());
+    assert!(root.join(".meg/memory/log.jsonl").is_file());
     assert!(c.state.plan_steps.is_empty());
     for command in [
         "/model",
@@ -235,6 +235,15 @@ fn every_advertised_command_reaches_its_implementation_and_local_commands_stay_l
         .contains("Status: active"));
     c.submit_line("/goal clear").unwrap();
     assert!(!root.join(".meg/GOAL.md").exists());
+    c.submit_line("/memory rule Keep patches focused").unwrap();
+    assert!(root.join(".meg/RULES.md").is_file());
+    c.submit_line("/memory fact runtime=rust").unwrap();
+    c.submit_line("/memory facts").unwrap();
+    c.submit_line("/memory forget runtime").unwrap();
+    std::fs::create_dir_all(root.join(".claude/rules")).unwrap();
+    std::fs::write(root.join(".claude/rules/style.md"), "---\npaths: [\"src/**\"]\n---\nKeep it clean.\n").unwrap();
+    run(&mut c, &mut seen, "/import claude");
+    assert!(root.join(".meg/rules/imported-claude-style.md").is_file());
     let messages = c.state.conversation.len();
     run(&mut c, &mut seen, "/clear");
     assert!(c.state.transcript.is_empty());

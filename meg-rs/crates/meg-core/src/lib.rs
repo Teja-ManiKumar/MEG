@@ -15,6 +15,7 @@ pub mod finish_hook;
 pub mod goal;
 pub mod indexer;
 pub mod json_repair;
+pub mod memory;
 pub mod truncate;
 pub mod web_fetch;
 

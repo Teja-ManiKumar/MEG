@@ -24,6 +24,7 @@ pub(crate) struct ShimEngine {
     pub(crate) casual_chat: bool,
     pub(crate) hooks: Arc<meg_tools::hooks::HookRegistry>,
     pub(crate) frozen_system_suffix: std::sync::OnceLock<String>,
+    pub(crate) injected_rules: Arc<std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>>,
     pub(crate) builtin_verify_withholds: std::sync::atomic::AtomicUsize,
     pub(crate) stop_hook_blocks: std::sync::atomic::AtomicUsize,
     pub(crate) next_tool: std::sync::atomic::AtomicUsize,
@@ -179,6 +180,7 @@ impl LoopEngine for ShimEngine {
         let stub_baselines = self.stub_baselines.clone();
         let verify_passed = self.verify_passed.clone();
         let hooks = self.hooks.clone();
+        let injected_rules = self.injected_rules.clone();
         let result = tokio::task::spawn_blocking(move || -> Result<meg_tools::ToolResult> {
             anyhow::ensure!(!cancel.is_cancelled(), "Run cancelled");
             if let meg_tools::hooks::HookOutcome::Block { reason } =
@@ -381,6 +383,24 @@ impl LoopEngine for ShimEngine {
                                 g.lock_verified_deliverable(&target);
                             }
                         }
+                    }
+                }
+            }
+            if result.ok && matches!(name.as_str(), "read_file" | "edit_file" | "write_file") {
+                if let Some(raw_path) = args["path"].as_str() {
+                    let rel = meg_tools::fs_tools::resolve(&workspace, raw_path)
+                        .ok()
+                        .and_then(|p| p.strip_prefix(&workspace).ok().map(|r| r.to_string_lossy().into_owned()))
+                        .unwrap_or_else(|| raw_path.to_string());
+                    if let Some(scoped_rule) = meg_core::memory::match_path_rules(
+                        &workspace,
+                        &rel,
+                        &mut injected_rules.lock().unwrap(),
+                    ) {
+                        if !result.output.is_empty() {
+                            result.output.push_str("\n\n");
+                        }
+                        result.output.push_str(&scoped_rule);
                     }
                 }
             }
@@ -699,6 +719,10 @@ impl ShimEngine {
                     "\nAvailable skills (use read_skill when relevant):\n{skills}\n"
                 ));
             }
+        }
+        let boot_rules = meg_core::memory::collect_boot_rules(&self.workspace);
+        if !boot_rules.is_empty() {
+            suffix.push_str(&boot_rules);
         }
         let guidance_block = collect_workspace_guidance(&self.workspace);
         if !guidance_block.is_empty() {
