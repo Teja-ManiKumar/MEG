@@ -472,8 +472,12 @@ impl Controller {
                 else { let query = args.strip_prefix("search ").unwrap_or(args).to_lowercase(); self.system(notes.iter().filter(|n| n.to_lowercase().contains(&query)).map(|n| format!("• {n}")).collect::<Vec<_>>().join("\n")); }
             }
             Goal => {
-                let meg_dir = std::path::Path::new(&self.state.cwd).join(".meg");
-                let goal_path = meg_dir.join("GOAL.md");
+                use anyhow::Context as _;
+                use meg_core::goal::{GoalSpec, GoalState, GoalStatus};
+                let ws = std::path::Path::new(&self.state.cwd);
+                let meg_dir = ws.join(".meg");
+                let goal_path = GoalSpec::path(ws);
+                let state_path = GoalState::path(ws);
                 let budget_path = meg_dir.join("goal-budget.md");
                 let trimmed = args.trim();
                 let (sub, rest) = trimmed
@@ -482,82 +486,122 @@ impl Controller {
                 let sub_lower = sub.to_ascii_lowercase();
                 match sub_lower.as_str() {
                     "" | "status" => {
-                        if goal_path.is_file() {
-                            let body = std::fs::read_to_string(&goal_path).unwrap_or_default();
-                            let budget = if budget_path.is_file() {
-                                format!(
-                                    "\n\n--- Budget ({}) ---\n{}",
-                                    budget_path.display(),
-                                    std::fs::read_to_string(&budget_path).unwrap_or_default().trim()
-                                )
-                            } else {
-                                String::new()
+                        if let Some(spec) = GoalSpec::load(ws)? {
+                            let st = GoalState::load(ws);
+                            let check_line = spec
+                                .check_cmd
+                                .as_deref()
+                                .unwrap_or("(none; cold-context judge)");
+                            let last_line = match (&st.last_verdict, &st.last_reason) {
+                                (Some(v), Some(r)) => format!("\nLast verdict: {v} - {r}"),
+                                _ => String::new(),
                             };
                             self.system(format!(
-                                "Goal file: {}\n{}{budget}\n\nCommands: /goal set <text> | /goal run | /goal pause | /goal resume | /goal clear",
+                                "Goal ({}): {}\nStatus: {} | Rounds: {}/{} | Rejections: {}/{} | Stalls: {}/3\nCheck: {}{}\n\nCommands: /goal set <text> [--check \"<cmd>\"] [--max-rounds <n>] | /goal check <cmd|clear> | /goal budget <n> | /goal run | /goal pause | /goal resume | /goal clear",
                                 goal_path.display(),
-                                body.trim()
+                                spec.objective,
+                                spec.status.as_str(),
+                                st.rounds_used,
+                                spec.max_rounds,
+                                st.consecutive_rejections,
+                                spec.max_rejections,
+                                st.consecutive_stalls,
+                                check_line,
+                                last_line
                             ));
                         } else {
-                            self.system("No active goal (.meg/GOAL.md not found).\nUse /goal set <description> to create one, then /goal run to execute it.");
+                            self.system("No active goal (.meg/GOAL.md not found).\nUse /goal set <description> [--check \"<cmd>\"] [--max-rounds <n>], then /goal run.");
                         }
                     }
                     "clear" => {
                         let _ = std::fs::remove_file(&goal_path);
+                        let _ = std::fs::remove_file(&state_path);
                         let _ = std::fs::remove_file(&budget_path);
                         self.state.notice = "Workspace goal cleared.".into();
-                        self.system("Cleared .meg/GOAL.md and .meg/goal-budget.md.");
+                        self.system("Cleared .meg/GOAL.md and .meg/goal-state.json.");
+                    }
+                    "check" => {
+                        let mut spec = GoalSpec::load(ws)?
+                            .context("No .meg/GOAL.md found; use /goal set <text> first")?;
+                        let cmd = rest.trim();
+                        anyhow::ensure!(!cmd.is_empty(), "Usage: /goal check <command|clear>");
+                        if cmd.eq_ignore_ascii_case("clear") || cmd.eq_ignore_ascii_case("none") {
+                            spec.check_cmd = None;
+                            spec.save(ws)?;
+                            self.system("Cleared deterministic Check: command (will use cold-context judge).");
+                        } else {
+                            spec.check_cmd = Some(cmd.to_string());
+                            spec.save(ws)?;
+                            self.system(format!("Set deterministic Check: `{cmd}` in {}", goal_path.display()));
+                        }
+                    }
+                    "budget" => {
+                        let mut spec = GoalSpec::load(ws)?
+                            .context("No .meg/GOAL.md found; use /goal set <text> first")?;
+                        let n: usize = rest
+                            .trim()
+                            .parse()
+                            .context("Usage: /goal budget <max_rounds>")?;
+                        spec.max_rounds = n.clamp(1, meg_core::goal::MAX_ALLOWED_ROUNDS);
+                        spec.save(ws)?;
+                        self.system(format!("Updated Max-Rounds to {} in {}", spec.max_rounds, goal_path.display()));
                     }
                     "pause" | "resume" => {
-                        anyhow::ensure!(goal_path.is_file(), "No .meg/GOAL.md to {sub_lower}; use /goal set <text> first");
-                        let desired = if sub_lower == "pause" { "paused" } else { "active" };
-                        let old = std::fs::read_to_string(&goal_path)?;
-                        let updated = if old.lines().any(|l| l.trim_start().starts_with("Status:")) {
-                            old.lines()
-                                .map(|l| if l.trim_start().starts_with("Status:") { format!("Status: {desired}") } else { l.to_string() })
-                                .collect::<Vec<_>>()
-                                .join("\n")
-                                + "\n"
+                        let mut spec = GoalSpec::load(ws)?
+                            .with_context(|| format!("No .meg/GOAL.md to {sub_lower}; use /goal set <text> first"))?;
+                        spec.status = if sub_lower == "pause" {
+                            GoalStatus::Paused
                         } else {
-                            format!("Status: {desired}\n\n{old}")
+                            let mut st = GoalState::load(ws);
+                            st.reset_audit_counters();
+                            let _ = st.save(ws);
+                            GoalStatus::Active
                         };
-                        std::fs::write(&goal_path, updated)?;
+                        spec.save(ws)?;
+                        let desired = spec.status.as_str();
                         self.state.notice = format!("Goal {desired}.");
                         self.system(format!("Updated {} -> Status: {desired}", goal_path.display()));
                     }
                     "run" => {
                         anyhow::ensure!(!self.state.busy, "Stop the active run before running /goal");
-                        anyhow::ensure!(goal_path.is_file(), "No .meg/GOAL.md found; use /goal set <text> first");
-                        let raw = std::fs::read_to_string(&goal_path)?;
+                        let spec = GoalSpec::load(ws)?
+                            .context("No .meg/GOAL.md found; use /goal set <text> first")?;
                         anyhow::ensure!(
-                            !raw.lines().any(|l| l.trim().eq_ignore_ascii_case("Status: paused")),
+                            spec.status != GoalStatus::Paused,
                             "Goal is paused; run /goal resume first"
                         );
                         self.state.mode = Mode::Build;
-                        return Ok(Some(format!(
-                            "Execute the workspace goal from .meg/GOAL.md and verify deliverables:\n\n{}",
-                            raw.trim()
-                        )));
+                        return Ok(Some(meg_core::goal::make_goal_supervisor_trigger(&spec)));
                     }
                     "set" => {
-                        let desc = rest.trim();
-                        anyhow::ensure!(!desc.is_empty(), "Usage: /goal set <description>");
-                        std::fs::create_dir_all(&meg_dir)?;
-                        std::fs::write(&goal_path, format!("# Goal\n\nStatus: active\n\n{desc}\n"))?;
-                        if !budget_path.exists() {
-                            std::fs::write(&budget_path, "# Goal Budget\n\n- Keep edits minimal and verify before finishing.\n")?;
-                        }
+                        let spec = meg_core::goal::parse_goal_set_args(rest)?;
+                        spec.save(ws)?;
+                        let _ = std::fs::remove_file(&state_path);
                         self.state.notice = "Workspace goal saved.".into();
-                        self.system(format!("Saved goal to {}.\nRun /goal run to start executing it, or /goal status to inspect.", goal_path.display()));
+                        self.system(format!(
+                            "Saved goal to {} (max {} rounds{}).\nRun /goal run to start the verified loop, or /goal status to inspect.",
+                            goal_path.display(),
+                            spec.max_rounds,
+                            spec.check_cmd
+                                .as_deref()
+                                .map(|c| format!(", check: `{c}`"))
+                                .unwrap_or_default()
+                        ));
                     }
                     _ => {
-                        std::fs::create_dir_all(&meg_dir)?;
-                        std::fs::write(&goal_path, format!("# Goal\n\nStatus: active\n\n{trimmed}\n"))?;
-                        if !budget_path.exists() {
-                            std::fs::write(&budget_path, "# Goal Budget\n\n- Keep edits minimal and verify before finishing.\n")?;
-                        }
+                        let spec = meg_core::goal::parse_goal_set_args(trimmed)?;
+                        spec.save(ws)?;
+                        let _ = std::fs::remove_file(&state_path);
                         self.state.notice = "Workspace goal saved.".into();
-                        self.system(format!("Saved goal to {}.\nRun /goal run to start executing it, or /goal status to inspect.", goal_path.display()));
+                        self.system(format!(
+                            "Saved goal to {} (max {} rounds{}).\nRun /goal run to start the verified loop, or /goal status to inspect.",
+                            goal_path.display(),
+                            spec.max_rounds,
+                            spec.check_cmd
+                                .as_deref()
+                                .map(|c| format!(", check: `{c}`"))
+                                .unwrap_or_default()
+                        ));
                     }
                 }
             }

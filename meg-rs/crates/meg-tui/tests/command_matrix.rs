@@ -219,6 +219,11 @@ fn every_advertised_command_reaches_its_implementation_and_local_commands_stay_l
     run(&mut c, &mut seen, "/diff");
     run(&mut c, &mut seen, "/goal set Verify goal lifecycle");
     assert!(root.join(".meg/GOAL.md").is_file());
+    c.submit_line("/goal check echo ok").unwrap();
+    c.submit_line("/goal budget 6").unwrap();
+    assert!(std::fs::read_to_string(root.join(".meg/GOAL.md"))
+        .unwrap()
+        .contains("Check: echo ok"));
     c.submit_line("/goal status").unwrap();
     c.submit_line("/goal pause").unwrap();
     assert!(std::fs::read_to_string(root.join(".meg/GOAL.md"))

@@ -752,3 +752,164 @@ fn protocol_wrapper_is_not_shown_as_chat_text() {
     assert_eq!(visible_preview("{\"tool\":\"bash\",\"args\":"), "");
     assert_eq!(visible_preview("Hello, \u{4E16}\u{754C}"), "Hello, \u{4E16}\u{754C}");
 }
+
+#[tokio::test]
+async fn goal_supervisor_recovers_failed_check_across_rounds() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_ref = calls.clone();
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(move |_req: &wiremock::Request| {
+            let n = calls_ref.fetch_add(1, Ordering::SeqCst);
+            let body = match n {
+                // Round 1: writes wrong value -> finishes -> deterministic Check: fails
+                0 => r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"flag.txt\",\"content\":\"bad\"}"}}]}}]}
+
+data: [DONE]
+"#,
+                1 => r#"data: {"choices":[{"delta":{"content":"Wrote initial flag.txt"}}]}
+
+data: [DONE]
+"#,
+                // Round 2: fixes flag.txt -> deterministic Check: passes -> MET
+                2 => r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c2","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"flag.txt\",\"content\":\"good\"}"}}]}}]}
+
+data: [DONE]
+"#,
+                _ => r#"data: {"choices":[{"delta":{"content":"Updated flag.txt to good"}}]}
+
+data: [DONE]
+"#,
+            };
+            ResponseTemplate::new(200)
+                .set_body_raw(body, "text/event-stream")
+        })
+        .mount(&server)
+        .await;
+
+    let ws = std::env::temp_dir().join(format!(
+        "meg-goal-e2e-check-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&ws).unwrap();
+    let py = if cfg!(windows) { "python" } else { "python3" };
+    let mut spec = meg_core::goal::GoalSpec::new("Ensure flag.txt contains good".into());
+    spec.check_cmd = Some(format!(
+        "{py} -c \"assert open('flag.txt').read().strip() == 'good'\""
+    ));
+    spec.max_rounds = 4;
+    spec.save(&ws).unwrap();
+
+    let mut req = meg_tui::RunRequest {
+        provider: None,
+        goal: meg_core::goal::make_goal_supervisor_trigger(&spec),
+        workspace: ws.clone(),
+        model: "fixture-model".into(),
+        base_url: format!("{}/v1", server.uri()),
+        history: Vec::new(),
+        mode: meg_tui::Mode::Build,
+        effort: "medium".into(),
+        cancel: meg_core::CancellationToken::default(),
+        pair_mode: None,
+        executor_model: None,
+        reviewer_model: None,
+        attachments: Vec::new(),
+    };
+    req.mode = meg_tui::Mode::Build;
+
+    let (_outcomes, answer) = crate::runner::run_request_with_options(
+        req,
+        None,
+        None,
+        crate::runner::RunExtras::default(),
+    )
+    .await
+    .unwrap();
+    let ans = answer.unwrap_or_default();
+    assert!(ans.contains("Goal achieved in round 2/4"), "{ans}");
+    let reloaded = meg_core::goal::GoalSpec::load(&ws).unwrap().unwrap();
+    assert_eq!(reloaded.status, meg_core::goal::GoalStatus::Completed);
+    let st = meg_core::goal::GoalState::load(&ws);
+    assert_eq!(st.rounds_used, 2);
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
+#[tokio::test]
+async fn goal_supervisor_exits_immediately_on_impossible_verdict() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_ref = calls.clone();
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(move |_req: &wiremock::Request| {
+            let n = calls_ref.fetch_add(1, Ordering::SeqCst);
+            let body = if n == 0 {
+                // Worker reply
+                r#"data: {"choices":[{"delta":{"content":"Cannot access private production server without credentials."}}]}
+
+data: [DONE]
+"#
+            } else {
+                // Cold-context 3-verdict judge
+                r#"data: {"choices":[{"delta":{"content":"{\"verdict\":\"IMPOSSIBLE\",\"reason\":\"Requires missing production credentials\"}"}}]}
+
+data: [DONE]
+"#
+            };
+            ResponseTemplate::new(200)
+                .set_body_raw(body, "text/event-stream")
+        })
+        .mount(&server)
+        .await;
+
+    let ws = std::env::temp_dir().join(format!(
+        "meg-goal-e2e-imp-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&ws).unwrap();
+    let mut spec = meg_core::goal::GoalSpec::new("Deploy to private prod cluster".into());
+    spec.max_rounds = 5;
+    spec.save(&ws).unwrap();
+
+    let req = meg_tui::RunRequest {
+        provider: None,
+        goal: meg_core::goal::make_goal_supervisor_trigger(&spec),
+        workspace: ws.clone(),
+        model: "fixture-model".into(),
+        base_url: format!("{}/v1", server.uri()),
+        history: Vec::new(),
+        mode: meg_tui::Mode::Build,
+        effort: "medium".into(),
+        cancel: meg_core::CancellationToken::default(),
+        pair_mode: None,
+        executor_model: None,
+        reviewer_model: None,
+        attachments: Vec::new(),
+    };
+
+    let (_outcomes, answer) = crate::runner::run_request_with_options(
+        req,
+        None,
+        None,
+        crate::runner::RunExtras::default(),
+    )
+    .await
+    .unwrap();
+    let ans = answer.unwrap_or_default();
+    assert!(ans.contains("IMPOSSIBLE"), "{ans}");
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "Should stop after 1 worker + 1 judge call");
+    let reloaded = meg_core::goal::GoalSpec::load(&ws).unwrap().unwrap();
+    assert_eq!(reloaded.status, meg_core::goal::GoalStatus::Impossible);
+    let _ = std::fs::remove_dir_all(&ws);
+}

@@ -65,9 +65,406 @@ pub(crate) async fn run_request_with_options(
     plane: Option<Arc<meg_core::services::ServicePlane>>,
     extras: RunExtras,
 ) -> Result<(Vec<meg_core::TurnOutcome>, Option<String>)> {
+    if meg_core::goal::is_goal_supervisor_trigger(&request.goal) {
+        return run_goal_supervisor(request, tx, plane, extras).await;
+    }
     let (outcomes, answer, _telemetry) = run_request_detailed(request, tx, plane, extras).await?;
     Ok((outcomes, answer))
 }
+pub(crate) async fn run_goal_supervisor(
+    request: meg_tui::RunRequest,
+    tx: Option<Sender<RunnerMsg>>,
+    plane: Option<Arc<meg_core::services::ServicePlane>>,
+    extras: RunExtras,
+) -> Result<(Vec<meg_core::TurnOutcome>, Option<String>)> {
+    use anyhow::Context as _;
+    use meg_core::goal::{
+        self, GoalRoundFailure, GoalSpec, GoalState, GoalStatus, GoalVerdict,
+        MAX_CONSECUTIVE_NO_PROGRESS, MAX_CONSECUTIVE_STALLS,
+    };
+
+    let emit_line = |msg: String| {
+        if let Some(t) = &tx {
+            let _ = t.send(RunnerMsg::Line(msg));
+        }
+    };
+
+    let mut spec = GoalSpec::load(&request.workspace)?
+        .context("No .meg/GOAL.md found; create one with /goal set <description>")?;
+    anyhow::ensure!(
+        spec.status != GoalStatus::Paused,
+        "Goal is paused; run /goal resume first"
+    );
+    anyhow::ensure!(
+        !spec.objective.trim().is_empty(),
+        "Goal objective in .meg/GOAL.md is empty"
+    );
+    spec.status = GoalStatus::Active;
+    spec.save(&request.workspace)?;
+
+    let mut state = GoalState::load(&request.workspace);
+    let mut all_outcomes = Vec::new();
+    let mut latest_feedback: Option<String> = None;
+
+    // Pre-round deterministic check: if a Check: command exists and fails before Round 1,
+    // feed the exact failure immediately so Round 1 doesn't waste turns rediscovering it.
+    if let Some(cmd) = spec.check_cmd.clone() {
+        let ws = request.workspace.clone();
+        let cancel = request.cancel.clone();
+        let pre = tokio::task::spawn_blocking(move || {
+            meg_tools::bash::run_cancellable(
+                &ws,
+                &serde_json::json!({ "command": cmd, "timeout_seconds": 30 }),
+                &cancel.0,
+            )
+        })
+        .await?;
+        if let Err(err) = pre {
+            latest_feedback = Some(format!("Initial check failed before Round 1:\n{err}"));
+        }
+    }
+
+    let start_round = state.rounds_used + 1;
+    let end_round = spec.max_rounds;
+    if start_round > end_round {
+        spec.status = GoalStatus::BudgetExhausted;
+        spec.save(&request.workspace)?;
+        return Ok((
+            all_outcomes,
+            Some(format!(
+                "Goal budget already spent ({}/{} rounds). Increase with /goal budget <n> or run /goal resume.",
+                state.rounds_used, spec.max_rounds
+            )),
+        ));
+    }
+
+    emit_line(format!(
+        "[goal] Starting autonomous verified loop (max {} rounds{})",
+        spec.max_rounds,
+        spec.check_cmd
+            .as_deref()
+            .map(|c| format!(", check: `{c}`"))
+            .unwrap_or_default()
+    ));
+
+    for round in start_round..=end_round {
+        if request.cancel.is_cancelled() {
+            spec.status = GoalStatus::Paused;
+            let _ = spec.save(&request.workspace);
+            let _ = state.save(&request.workspace);
+            return Ok((
+                all_outcomes,
+                Some(format!("Goal paused on cancellation at round {round}/{end_round}.")),
+            ));
+        }
+
+        emit_line(format!("[goal] Round {round}/{end_round}..."));
+        let round_prompt = goal::build_round_prompt(
+            &spec,
+            &state,
+            round,
+            latest_feedback.as_deref(),
+        );
+        let mut round_req = request.clone();
+        round_req.goal = round_prompt;
+        round_req.history = Vec::new(); // Fresh context per round; disk state carries memory.
+        round_req.mode = meg_tui::Mode::Build;
+
+        let mut round_extras = extras.clone();
+        // Let the supervisor own check verification & cold-judge retries cleanly.
+        round_extras.verify_cmd = None;
+        round_extras.require_verify = false;
+        round_extras.reviewer_model = None;
+        if round_extras.max_steps.is_none() {
+            round_extras.max_steps = Some(24);
+        }
+
+        let worker_res = run_request_detailed(
+            round_req,
+            tx.clone(),
+            plane.clone(),
+            round_extras,
+        )
+        .await;
+
+        let (outcomes, answer_opt) = match worker_res {
+            Ok((o, a, _tel)) => (o, a),
+            Err(err) => {
+                let err_str = err.to_string();
+                if goal::is_unrecoverable_error(&err_str) {
+                    spec.status = GoalStatus::Paused;
+                    state.record_terminal(round, "PAUSED", &err_str, 0, "unrecoverable error");
+                    let _ = spec.save(&request.workspace);
+                    let _ = state.save(&request.workspace);
+                    return Ok((
+                        all_outcomes,
+                        Some(format!(
+                            "Goal paused after unrecoverable error in round {round}: {err_str}"
+                        )),
+                    ));
+                }
+                state.record_failure(GoalRoundFailure { round, verdict: "ERROR", reason: &err_str, failure_text: &err_str, tool_calls: 0, summary: "round errored", counts_as_rejection: true });
+                let _ = state.save(&request.workspace);
+                latest_feedback = Some(format!("Previous round errored:\n{err_str}"));
+                if state.consecutive_stalls >= MAX_CONSECUTIVE_STALLS
+                    || state.consecutive_rejections >= spec.max_rejections
+                {
+                    spec.status = GoalStatus::Blocked;
+                    let _ = spec.save(&request.workspace);
+                    return Ok((
+                        all_outcomes,
+                        Some(format!(
+                            "Goal blocked after repeated round errors (round {round}/{end_round}): {err_str}"
+                        )),
+                    ));
+                }
+                continue;
+            }
+        };
+
+        let tool_calls = outcomes
+            .iter()
+            .filter(|t| !matches!(t.action, meg_core::Action::Final { .. }))
+            .count();
+        let answer_text = answer_opt.unwrap_or_default();
+        let summary_line = answer_text
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("completed round")
+            .trim()
+            .to_string();
+        all_outcomes.extend(outcomes);
+
+        // 1. Deterministic Check: command (zero extra LLM cost, authoritative ground truth).
+        let mut check_passed_summary: Option<String> = None;
+        if let Some(cmd) = spec.check_cmd.clone() {
+            let ws = request.workspace.clone();
+            let cancel = request.cancel.clone();
+            let check_res = tokio::task::spawn_blocking(move || {
+                meg_tools::bash::run_cancellable(
+                    &ws,
+                    &serde_json::json!({ "command": cmd, "timeout_seconds": 30 }),
+                    &cancel.0,
+                )
+            })
+            .await?;
+            match check_res {
+                Ok(out) => {
+                    check_passed_summary = Some(format!(
+                        "Check `{}` exited 0: {}",
+                        spec.check_cmd.as_deref().unwrap_or(""),
+                        out.lines().take(5).collect::<Vec<_>>().join(" | ")
+                    ));
+                }
+                Err(err) => {
+                    let err_txt = err.to_string();
+                    let check_reason = format!(
+                        "Check failed: {}",
+                        err_txt.lines().next().unwrap_or("non-zero exit")
+                    );
+                    state.record_failure(GoalRoundFailure {
+                        round,
+                        verdict: "NOT_YET_MET",
+                        reason: &check_reason,
+                        failure_text: &err_txt,
+                        tool_calls,
+                        summary: &summary_line,
+                        counts_as_rejection: false,
+                    });
+                    let _ = state.save(&request.workspace);
+                    emit_line(format!(
+                        "[goal] Round {round}/{end_round}: Check failed (stalls {}/{})",
+                        state.consecutive_stalls, MAX_CONSECUTIVE_STALLS
+                    ));
+                    if state.consecutive_stalls >= MAX_CONSECUTIVE_STALLS {
+                        spec.status = GoalStatus::Blocked;
+                        let _ = spec.save(&request.workspace);
+                        return Ok((
+                            all_outcomes,
+                            Some(format!(
+                                "Goal stalled after {} identical check failures (round {round}/{end_round}).\nLast check error:\n{err_txt}",
+                                state.consecutive_stalls
+                            )),
+                        ));
+                    }
+                    if state.consecutive_no_progress >= MAX_CONSECUTIVE_NO_PROGRESS {
+                        spec.status = GoalStatus::Blocked;
+                        let _ = spec.save(&request.workspace);
+                        return Ok((
+                            all_outcomes,
+                            Some(format!(
+                                "Goal blocked: no tool actions for {} consecutive rounds while check still fails.\nLast check error:\n{err_txt}",
+                                state.consecutive_no_progress
+                            )),
+                        ));
+                    }
+                    latest_feedback = Some(format!("Deterministic check failed:\n{err_txt}"));
+                    continue;
+                }
+            }
+        }
+
+        // 2. If a deterministic Check: passed and no separate reviewer model is configured, accept MET.
+        let verdict = if let Some(ref check_ok) = check_passed_summary {
+            if request.reviewer_model.is_none() && extras.reviewer_model.is_none() {
+                GoalVerdict::Met {
+                    reason: check_ok.clone(),
+                }
+            } else {
+                evaluate_goal_cold(
+                    &request,
+                    extras.reviewer_model.as_deref(),
+                    &spec,
+                    &answer_text,
+                    Some(check_ok.as_str()),
+                )
+                .await?
+            }
+        } else {
+            evaluate_goal_cold(
+                &request,
+                extras.reviewer_model.as_deref(),
+                &spec,
+                &answer_text,
+                None,
+            )
+            .await?
+        };
+
+        match verdict {
+            GoalVerdict::Met { reason } => {
+                spec.status = GoalStatus::Completed;
+                state.record_terminal(round, "MET", &reason, tool_calls, &summary_line);
+                let _ = spec.save(&request.workspace);
+                let _ = state.save(&request.workspace);
+                emit_line(format!("[goal] MET in round {round}/{end_round}: {reason}"));
+                return Ok((
+                    all_outcomes,
+                    Some(format!(
+                        "Goal achieved in round {round}/{end_round}.\nVerified: {reason}\n\n{answer_text}"
+                    )),
+                ));
+            }
+            GoalVerdict::Impossible { reason } => {
+                spec.status = GoalStatus::Impossible;
+                state.record_terminal(round, "IMPOSSIBLE", &reason, tool_calls, &summary_line);
+                let _ = spec.save(&request.workspace);
+                let _ = state.save(&request.workspace);
+                emit_line(format!("[goal] IMPOSSIBLE at round {round}/{end_round}: {reason}"));
+                return Ok((
+                    all_outcomes,
+                    Some(format!(
+                        "Goal stopped (IMPOSSIBLE) at round {round}/{end_round}: {reason}"
+                    )),
+                ));
+            }
+            GoalVerdict::NotYetMet { reason } => {
+                state.record_failure(GoalRoundFailure {
+                    round,
+                    verdict: "NOT_YET_MET",
+                    reason: &reason,
+                    failure_text: &reason,
+                    tool_calls,
+                    summary: &summary_line,
+                    counts_as_rejection: true,
+                });
+                let _ = state.save(&request.workspace);
+                emit_line(format!(
+                    "[goal] Round {round}/{end_round}: Not yet met (rejections {}/{}): {}",
+                    state.consecutive_rejections, spec.max_rejections, reason
+                ));
+                if state.consecutive_rejections >= spec.max_rejections {
+                    spec.status = GoalStatus::Blocked;
+                    let _ = spec.save(&request.workspace);
+                    return Ok((
+                        all_outcomes,
+                        Some(format!(
+                            "Goal paused/blocked after {} consecutive evaluator rejections (round {round}/{end_round}).\nLast feedback: {reason}",
+                            state.consecutive_rejections
+                        )),
+                    ));
+                }
+                if state.consecutive_stalls >= MAX_CONSECUTIVE_STALLS {
+                    spec.status = GoalStatus::Blocked;
+                    let _ = spec.save(&request.workspace);
+                    return Ok((
+                        all_outcomes,
+                        Some(format!(
+                            "Goal stalled after {} identical rejections (round {round}/{end_round}): {reason}",
+                            state.consecutive_stalls
+                        )),
+                    ));
+                }
+                if state.consecutive_no_progress >= MAX_CONSECUTIVE_NO_PROGRESS {
+                    spec.status = GoalStatus::Blocked;
+                    let _ = spec.save(&request.workspace);
+                    return Ok((
+                        all_outcomes,
+                        Some(format!(
+                            "Goal blocked after {} consecutive no-progress rounds: {reason}",
+                            state.consecutive_no_progress
+                        )),
+                    ));
+                }
+                latest_feedback = Some(format!("Cold evaluator verdict (NOT_YET_MET): {reason}"));
+            }
+        }
+    }
+
+    spec.status = GoalStatus::BudgetExhausted;
+    let _ = spec.save(&request.workspace);
+    let _ = state.save(&request.workspace);
+    Ok((
+        all_outcomes,
+        Some(format!(
+            "Goal paused: {}-round budget exhausted. Last status: {}",
+            spec.max_rounds,
+            state
+                .last_reason
+                .as_deref()
+                .unwrap_or("objective not yet verified")
+        )),
+    ))
+}
+
+async fn evaluate_goal_cold(
+    request: &meg_tui::RunRequest,
+    extras_reviewer: Option<&str>,
+    spec: &meg_core::goal::GoalSpec,
+    worker_answer: &str,
+    check_summary: Option<&str>,
+) -> Result<meg_core::goal::GoalVerdict> {
+    let judge_model = extras_reviewer
+        .or(request.reviewer_model.as_deref())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(request.model.as_str());
+    let (mut judge_shim, _) = build_role_shim(judge_model, request.provider.as_ref(), &request.base_url)?;
+    judge_shim.tools = Vec::new();
+    let diff_ctx = build_l3_review_context(&request.workspace, &[], check_summary);
+    let messages = vec![
+        meg_core::ChatMessage {
+            role: "system".into(),
+            content: "You are a strict, cold-context goal completion judge. You have ZERO builder history. \
+                      Decide whether EVERY requirement of the standing GOAL is proven satisfied by the live evidence, diff, and worker report. \
+                      Return ONLY JSON: {\"verdict\":\"MET\"|\"NOT_YET_MET\"|\"IMPOSSIBLE\",\"reason\":\"concise evidence-backed reason\"}. \
+                      Use IMPOSSIBLE only if an external missing credential, missing tool, or contradictory constraint makes the goal impossible to achieve here.".into(),
+        },
+        meg_core::ChatMessage {
+            role: "user".into(),
+            content: format!(
+                "STANDING GOAL:\n{}\n\nLATEST WORKER REPORT:\n{}\n\nLIVE WORKSPACE EVIDENCE:\n{}",
+                spec.objective, worker_answer, diff_ctx
+            ),
+        },
+    ];
+    let mut ignore_cb = |_| {};
+    let reply = judge_shim
+        .chat_stream_cancellable(&messages, Some(&request.cancel), &mut ignore_cb)
+        .await?;
+    Ok(meg_core::goal::parse_goal_verdict(&reply))
+}
+
 
 
 fn build_role_shim(

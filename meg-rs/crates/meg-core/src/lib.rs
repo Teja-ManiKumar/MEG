@@ -12,6 +12,7 @@ pub mod shim_client;
 pub use cancel::CancellationToken;
 pub use shim_client::{NativeToolCall, ToolSpec};
 pub mod finish_hook;
+pub mod goal;
 pub mod indexer;
 pub mod json_repair;
 pub mod truncate;
