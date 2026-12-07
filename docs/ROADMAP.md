@@ -13,7 +13,12 @@ This roadmap is synchronized with [docs/STATE.md](STATE.md) and reflects only ve
 
 - [x] **Phase 12 (`v0.4.0`):** Zero-bloat casual chat fast-path + TUI scrolling, byte-stable KV prefix lock, `.meg/hooks.json` mechanical lifecycle hooks (`PreToolUse`/`PostToolUse`/`Stop`), autonomous verified `/goal` supervisor loop (`Check:` + 3-verdict cold judge + stall/rejection caps), 3-bucket engineered memory (`RULES.md`, lazy `.meg/rules/*.md`, `facts.json`, `log.jsonl`), and non-destructive `/import`.
 
-## Upcoming (`v0.5.0+`)
+## Active (`v0.5.0` -- Structural Code Intelligence & Ecosystem)
+
+- [x] **Phase 13A (Tree-sitter AST Intelligence & Syntax Diagnostics):** Compiled-in Tree-sitter grammars (`meg-tools::ast`) for Rust, Python, JS, TS/TSX, Go, and C with Ring-0 confinement, `.env` airlock, Windows junction guards, and SAL secret scrubbing; AST-backed `indexer.rs` (`workspace_map`, PageRank `repo_map`, downstream callers); write-through syntax delta warnings in `edit_file`/`write_file`; and opt-in `ast_symbol` (`MEG_AST_TOOL=1`) preserving the locked default tool menu.
+- [ ] **Phase 13B (Native DAP Debugger):** Opt-in `debug_inspect` pure-Rust JSON-RPC client over stdio (`debugpy` / `codelldb` / `dlv`) to inspect failing-frame locals and call stacks without dirtying source files.
+- [ ] **Phase 13C (Remote MCP OAuth 2.1 + PKCE):** Loopback callback listener and PKCE token refresh persisted in `meg-core`'s OS Credential Vault for hosted remote MCP servers.
+
+## Open Verification Milestone
 
 - [ ] **Public Same-Model Benchmarks:** Blind same-model benchmark against Pi and OpenCode with published raw trajectories, `pass@1`, wall-clock latency, and token cost.
-- [ ] **Structural Code Intelligence & Ecosystem:** Tree-sitter AST search/edit, optional DAP debugger integration, and remote MCP OAuth support.

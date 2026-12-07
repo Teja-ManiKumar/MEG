@@ -528,6 +528,24 @@ impl ToolRegistry {
             bash_schema(),
             move |args| bash::run_cancellable(&ws, args, &cancel_bash),
         );
+        if std::env::var("MEG_AST_TOOL").as_deref() == Ok("1") {
+            let ast_ws = workspace.to_path_buf();
+            let ast_cancel = cancel.clone();
+            registry.register_with_schema(
+                "ast_symbol",
+                "Tree-sitter AST code navigation & syntax check ({action: outline|find|check, path?, symbol?}).",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "action": { "type": "string", "enum": ["outline", "find", "check"] },
+                        "path": { "type": "string", "description": "Workspace-relative file path (required for outline/check, optional filter for find)." },
+                        "symbol": { "type": "string", "description": "Symbol name to locate (required for find)." }
+                    },
+                    "required": ["action"]
+                }),
+                move |args| crate::ast::ast_symbol_tool_cancellable(&ast_ws, args, Some(&ast_cancel)),
+            );
+        }
         if std::env::var("MEG_ASYNC_JOB").as_deref() == Ok("1") {
             let mgr = Arc::new(crate::async_job::AsyncJobManager::new());
             let ws_job = workspace.to_path_buf();

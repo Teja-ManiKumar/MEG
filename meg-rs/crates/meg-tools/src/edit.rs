@@ -301,6 +301,9 @@ pub fn apply_hashline_patch(workspace: &Path, args: &Value) -> Result<String> {
     }
     write_atomic(&full, &encode_with_bom(&final_text, enc))?;
     let mut msg = format!("hashline-patched {path} ({op_count} edit(s))");
+    if let Some(ast_warn) = crate::ast::format_edit_syntax_delta(&full, &normalized, &final_text) {
+        msg.push_str(&ast_warn);
+    }
     if let Some(diags) = crate::lsp::collect_write_through_diagnostics(workspace, &full, &final_text) {
         msg.push_str(&diags);
     }
@@ -572,6 +575,9 @@ pub fn str_replace(workspace: &Path, args: &Value) -> Result<String> {
         if replace_all { count } else { 1 },
         if replace_all && count > 1 { "s" } else { "" }
     );
+    if let Some(ast_warn) = crate::ast::format_edit_syntax_delta(&full, &content, &updated) {
+        msg.push_str(&ast_warn);
+    }
     if let Some(diags) = crate::lsp::collect_write_through_diagnostics(workspace, &full, &updated) {
         msg.push_str(&diags);
     }

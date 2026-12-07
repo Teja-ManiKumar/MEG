@@ -54,6 +54,42 @@ fn is_ignored_dir(name: &str) -> bool {
     IGNORED_DIRS.contains(&name)
 }
 
+fn extract_signatures_for_path(path: &Path, text: &str, max: usize) -> Vec<String> {
+    if let Some(syms) = meg_tools::ast::extract_symbols(path, text) {
+        if !syms.is_empty() {
+            return syms
+                .into_iter()
+                .take(max)
+                .map(|s| meg_tools::security_guards::scrub_sal_observation(&s.signature))
+                .collect();
+        }
+    }
+    extract_signatures_from_text(text, max)
+        .into_iter()
+        .map(|s| meg_tools::security_guards::scrub_sal_observation(&s))
+        .collect()
+}
+
+fn extract_symbol_defs_for_path(path: &Path, text: &str) -> Vec<(String, usize)> {
+    if let Some(syms) = meg_tools::ast::extract_symbols(path, text) {
+        return syms
+            .into_iter()
+            .filter(|s| s.name.len() >= 2)
+            .map(|s| (s.name, s.start_line))
+            .collect();
+    }
+    let mut out = Vec::new();
+    for (idx, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if SIGNATURE_PREFIXES.iter().any(|p| trimmed.starts_with(p)) {
+            if let Some(name) = extract_symbol_name(trimmed) {
+                out.push((name, idx + 1));
+            }
+        }
+    }
+    out
+}
+
 fn extract_signatures_from_text(text: &str, max: usize) -> Vec<String> {
     let mut sigs = Vec::new();
     for line in text.lines() {
@@ -176,25 +212,23 @@ fn index_workspace_inner(root: &Path, max_files: usize, deadline: Option<Instant
 /// Ranks files by incoming cross-file symbol references + `ROOT_IMPORTANT_FILES` boost.
 pub fn build_repo_map(root: &Path, max_tokens: usize) -> String {
     let char_cap = max_tokens.saturating_mul(4).clamp(400, 16_000);
-    let mut files: Vec<(String, String, Vec<String>)> = Vec::new();
+    let mut files: Vec<IndexedSourceFile> = Vec::new();
     collect_source_files(root, root, 0, 200, &mut files);
 
-    // Map symbol -> defining file indices.
+    // Map symbol -> defining file indices (AST-backed for supported languages).
     let mut defs: HashMap<String, Vec<usize>> = HashMap::new();
-    for (idx, (_, _, sigs)) in files.iter().enumerate() {
-        for sig in sigs {
-            if let Some(name) = extract_symbol_name(sig) {
-                defs.entry(name).or_default().push(idx);
-            }
+    for (idx, file) in files.iter().enumerate() {
+        for (name, _) in &file.symbol_defs {
+            defs.entry(name.clone()).or_default().push(idx);
         }
     }
 
     // Build directed reference graph: file i -> file j if i mentions a symbol defined in j.
     let n = files.len();
     let mut out_edges: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
-    for (i, (_, text, _)) in files.iter().enumerate() {
+    for (i, file) in files.iter().enumerate() {
         for (sym, owners) in &defs {
-            if text.contains(sym.as_str()) {
+            if file.text.contains(sym.as_str()) {
                 for &j in owners {
                     if i != j {
                         out_edges[i].insert(j);
@@ -222,7 +256,7 @@ pub fn build_repo_map(root: &Path, max_tokens: usize) -> String {
     // Add a small priority boost for ROOT_IMPORTANT_FILES.
     let mut scored: Vec<(usize, f64)> = (0..n)
         .map(|i| {
-            let boost = if ROOT_IMPORTANT_FILES.contains(&files[i].0.as_str()) {
+            let boost = if ROOT_IMPORTANT_FILES.contains(&files[i].rel_path.as_str()) {
                 0.5
             } else {
                 0.0
@@ -233,12 +267,12 @@ pub fn build_repo_map(root: &Path, max_tokens: usize) -> String {
     scored.sort_by(|a, b| {
         b.1.partial_cmp(&a.1)
             .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| files[a.0].0.cmp(&files[b.0].0))
+            .then_with(|| files[a.0].rel_path.cmp(&files[b.0].rel_path))
     });
 
     let mut out = format!("<repo_map root=\"{}\" max_tokens=\"{max_tokens}\">\n", root.display());
     for (idx, score) in scored {
-        let (rel, _, sigs) = &files[idx];
+        let IndexedSourceFile { rel_path: rel, signatures: sigs, .. } = &files[idx];
         let mut block = format!("{rel} [rank={score:.3}]\n");
         for sig in sigs.iter().take(6) {
             block.push_str(&format!("  {sig}\n"));
@@ -259,20 +293,22 @@ pub fn find_downstream_callers(root: &Path, symbol: &str) -> Vec<(String, usize,
     if symbol.trim().is_empty() {
         return Vec::new();
     }
-    let mut files: Vec<(String, String, Vec<String>)> = Vec::new();
+    let mut files: Vec<IndexedSourceFile> = Vec::new();
     collect_source_files(root, root, 0, 400, &mut files);
     let mut hits: BTreeMap<(String, usize), String> = BTreeMap::new();
-    for (rel, text, _) in files {
-        for (idx, line) in text.lines().enumerate() {
+    for file in files {
+        for (idx, line) in file.text.lines().enumerate() {
             if !contains_identifier(line, symbol) {
                 continue;
             }
+            let line_no = idx + 1;
             let trimmed = line.trim_start();
-            let is_def = SIGNATURE_PREFIXES
+            let is_def = file
+                .symbol_defs
                 .iter()
-                .any(|p| trimmed.starts_with(p) && extract_symbol_name(trimmed).as_deref() == Some(symbol));
+                .any(|(name, def_line)| name == symbol && *def_line == line_no);
             if !is_def {
-                hits.insert((rel.clone(), idx + 1), trimmed.chars().take(120).collect());
+                hits.insert((file.rel_path.clone(), line_no), trimmed.chars().take(120).collect());
             }
         }
     }
@@ -297,12 +333,19 @@ fn contains_identifier(line: &str, ident: &str) -> bool {
     false
 }
 
+struct IndexedSourceFile {
+    rel_path: String,
+    text: String,
+    signatures: Vec<String>,
+    symbol_defs: Vec<(String, usize)>,
+}
+
 fn collect_source_files(
     root: &Path,
     dir: &Path,
     depth: usize,
     max_files: usize,
-    out: &mut Vec<(String, String, Vec<String>)>,
+    out: &mut Vec<IndexedSourceFile>,
 ) {
     if out.len() >= max_files || depth > MAX_WALK_DEPTH {
         return;
@@ -328,9 +371,13 @@ fn collect_source_files(
         }
         let Ok(rel) = path.strip_prefix(root) else { continue };
         let rel_str = rel.to_string_lossy().replace('\\', "/");
+        if meg_tools::security_guards::is_blocked_env_path(&path) {
+            continue;
+        }
         if let Ok(text) = fs::read_to_string(&path) {
-            let sigs = extract_signatures_from_text(&text, 8);
-            out.push((rel_str, text, sigs));
+            let sigs = extract_signatures_for_path(&path, &text, 8);
+            let sym_defs = extract_symbol_defs_for_path(&path, &text);
+            out.push(IndexedSourceFile { rel_path: rel_str, text, signatures: sigs, symbol_defs: sym_defs });
         }
     }
 }
@@ -366,7 +413,7 @@ fn walk(
             }
             continue;
         }
-        if meta.len() > MAX_FILE_BYTES {
+        if meta.len() > MAX_FILE_BYTES || meg_tools::security_guards::is_blocked_env_path(&path) {
             continue;
         }
         let Ok(rel) = path.strip_prefix(root) else { continue };
@@ -375,7 +422,7 @@ fn walk(
             Ok(bytes) => {
                 let line_count = bytes.iter().filter(|&&b| b == b'\n').count();
                 let sigs = match std::str::from_utf8(&bytes) {
-                    Ok(text) => extract_signatures_from_text(text, 5),
+                    Ok(text) => extract_signatures_for_path(&path, text, 5),
                     Err(_) => Vec::new(),
                 };
                 (line_count, sigs)
@@ -500,6 +547,37 @@ mod tests {
         let callers = find_downstream_callers(&root, "compute_hash");
         let caller_files: Vec<&str> = callers.iter().map(|(f, _, _)| f.as_str()).collect();
         assert_eq!(caller_files, vec!["src/a.rs", "src/b.rs"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ast_indexer_tracks_pub_crate_rust_and_go_symbols() {
+        let root = std::env::temp_dir().join(format!("meg-idx-ast-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("pkg")).unwrap();
+        fs::write(root.join("pkg/engine.rs"), "pub(crate) fn internal_route() {}
+").unwrap();
+        fs::write(root.join("pkg/caller.rs"), "fn main() { internal_route(); }
+").unwrap();
+        fs::write(root.join("pkg/server.go"), "package main
+func ServeMux() {}
+").unwrap();
+        fs::write(root.join("pkg/app.go"), "package main
+func main() { ServeMux() }
+").unwrap();
+
+        let map = index_workspace(&root, 50);
+        assert!(map.contains("pub(crate) fn internal_route"), "{map}");
+        assert!(map.contains("func ServeMux"), "{map}");
+
+        let rs_callers = find_downstream_callers(&root, "internal_route");
+        assert_eq!(rs_callers.len(), 1, "{rs_callers:?}");
+        assert_eq!(rs_callers[0].0, "pkg/caller.rs");
+
+        let go_callers = find_downstream_callers(&root, "ServeMux");
+        assert_eq!(go_callers.len(), 1, "{go_callers:?}");
+        assert_eq!(go_callers[0].0, "pkg/app.go");
+
         let _ = fs::remove_dir_all(&root);
     }
 }

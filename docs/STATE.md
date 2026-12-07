@@ -34,6 +34,14 @@
   - **3-Bucket Engineered Memory & `/import`:** Added `meg-core::memory` (boot-frozen 2,000-char `RULES.md`, zero-token lazy path-scoped `.meg/rules/*.md`, overwrite-in-place `facts.json`, searchable append-only `log.jsonl`) plus read-only `/import` across `.claude`, `.codex`, `.cursor`, `.agents`, `.pi`, `.opencode`, and `.gemini`.
   - **Verified Gate:** `492/492` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.
 
+- [x] **Phase 13A (`v0.5.0-dev` -- Tree-sitter AST Intelligence & Syntax Diagnostics):**
+  - Added compiled-in Tree-sitter module (`meg-tools::ast`) covering Rust, Python, JavaScript, TypeScript/TSX, Go, and C with Ring-0 `open_confined_readonly`, `.env*` airlock, Windows reparse/junction guards (`0x400`), 512 KiB / 4,000-visit caps, cancellation, and SAL secret scrubbing.
+  - Upgraded `meg-core::indexer` (`walk`, PageRank `build_repo_map`, `find_downstream_callers`) to extract AST symbol definitions and scrub signatures, plus enforced `.env*` airlock in workspace walks.
+  - Wired sub-millisecond write-through AST syntax delta warnings into `edit_file` (`str_replace` + `apply_hashline_patch`) and `write_file`, and gated `ast_symbol` behind `MEG_AST_TOOL=1` to keep the default tool schema menu at zero token tax.
+  - **Verified Gate:** `497/497` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.
+
 ## Open Milestones
 
+- [ ] **Phase 13B (Native DAP Debugger):** Pure-Rust stdio DAP client (`debug_inspect`) for breakpoint/locals/stack inspection without print-statement diffs.
+- [ ] **Phase 13C (Remote MCP OAuth 2.1 + PKCE):** Loopback OAuth 2.1 + PKCE flow stored in the native OS Credential Vault.
 - [ ] **Public Same-Model Benchmarks:** Run blind, reproducible live-model benchmarks (`meg` vs. Pi / OpenCode on identical models & standard API keys across Terminal-Bench 2.0 / SWE-bench Lite) and publish raw trajectories, `pass@1`, wall-clock latency, and token cost.

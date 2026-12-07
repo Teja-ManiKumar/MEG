@@ -358,6 +358,9 @@ pub fn write_file(workspace: &Path, args: &Value) -> Result<String> {
     }
     crate::edit::write_atomic(&full, content.as_bytes())?;
     let mut msg = format!("wrote {} bytes to {}", content.len(), path);
+    if let Some(ast_warn) = crate::ast::format_write_through_syntax_check(&full, content) {
+        msg.push_str(&ast_warn);
+    }
     if let Some(diags) = crate::lsp::collect_write_through_diagnostics(workspace, &full, content) {
         msg.push_str(&diags);
     }
