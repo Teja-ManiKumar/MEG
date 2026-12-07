@@ -22,6 +22,10 @@ pub(crate) struct ShimEngine {
     pub(crate) cancel: meg_core::CancellationToken,
     pub(crate) mode: meg_tui::Mode,
     pub(crate) casual_chat: bool,
+    pub(crate) hooks: Arc<meg_tools::hooks::HookRegistry>,
+    pub(crate) frozen_system_suffix: std::sync::OnceLock<String>,
+    pub(crate) builtin_verify_withholds: std::sync::atomic::AtomicUsize,
+    pub(crate) stop_hook_blocks: std::sync::atomic::AtomicUsize,
     pub(crate) next_tool: std::sync::atomic::AtomicUsize,
     pub(crate) guard: Arc<std::sync::Mutex<meg_tools::deliverable_guard::DeliverableGuard>>,
     pub(crate) read_only_lock: Arc<meg_tools::deliverable_guard::ReadOnlyLock>,
@@ -174,8 +178,14 @@ impl LoopEngine for ShimEngine {
         let edited_files = self.edited_files.clone();
         let stub_baselines = self.stub_baselines.clone();
         let verify_passed = self.verify_passed.clone();
+        let hooks = self.hooks.clone();
         let result = tokio::task::spawn_blocking(move || -> Result<meg_tools::ToolResult> {
             anyhow::ensure!(!cancel.is_cancelled(), "Run cancelled");
+            if let meg_tools::hooks::HookOutcome::Block { reason } =
+                hooks.run_pre_tool_use(&workspace, &name, &args, &cancel.0)
+            {
+                return Ok(meg_tools::ToolResult { ok: false, output: reason });
+            }
             if connected{
                 let plane=plane.context("The MEG control plane is unavailable; run /doctor")?;
                 let (method, params) = if name == "delegate" {
@@ -228,13 +238,18 @@ impl LoopEngine for ShimEngine {
                         let _ = tx.send(RunnerMsg::DelegatedUsage(value["usage"].clone()));
                     }
                 }
+                let mut out_str = if let Some(answer) = value["answer"].as_str() {
+                    answer.to_string()
+                } else {
+                    serde_json::to_string(&value)?
+                };
+                if let Some(fb) = hooks.run_post_tool_use(&workspace, &name, &args, true, &out_str, &cancel.0) {
+                    out_str.push_str("\n\n");
+                    out_str.push_str(&fb);
+                }
                 return Ok(meg_tools::ToolResult {
                     ok: true,
-                    output: if let Some(answer) = value["answer"].as_str() {
-                        answer.to_string()
-                    } else {
-                        serde_json::to_string(&value)?
-                    },
+                    output: out_str,
                 });
             }
             if let Err(locked_msg) = read_only_lock.guard_mutation(&name) {
@@ -309,7 +324,7 @@ impl LoopEngine for ShimEngine {
             } else {
                 None
             };
-            let result = registry.execute(&name, &args);
+            let mut result = registry.execute(&name, &args);
             if let Some(before) = pre_bash_snap {
                 if let Some(after) = snapshot_workspace_files(&workspace) {
                     record_workspace_mutations(
@@ -369,6 +384,12 @@ impl LoopEngine for ShimEngine {
                     }
                 }
             }
+            if let Some(fb) = hooks.run_post_tool_use(&workspace, &name, &args, result.ok, &result.output, &cancel.0) {
+                if !result.output.is_empty() {
+                    result.output.push_str("\n\n");
+                }
+                result.output.push_str(&fb);
+            }
             Ok(result)
         })
         .await?;
@@ -405,100 +426,10 @@ impl LoopEngine for ShimEngine {
         self.emit(RunnerMsg::StreamStart);
         let mut messages = transcript.to_vec();
         if !self.casual_chat {
-        if self.shim.tools.is_empty() {
-            let tools = if self.mode == meg_tui::Mode::Plan {
-                "read_file {path, offset?, limit?, line_numbers?}; search_files {pattern}; grep_files {pattern, path?, glob?, case_insensitive?, context_lines?, max_results?}; glob_grep {pattern, path?, glob?, case_insensitive?, context_lines?, max_results?}; list_dir {path?}; web_fetch {url, max_chars?, timeout_seconds?}; todo {items:[{text,done}]}".into()
-            } else {
-                format!(
-                    "{}; web_fetch {{url, max_chars?, timeout_seconds?}}; todo {{items:[{{text,done}}]}}",
-                    self.registry
-                        .stubs
-                        .iter()
-                        .map(|(n, d)| format!("{n}: {d}"))
-                        .collect::<Vec<_>>()
-                        .join("; ")
-                )
-            };
-            messages[0].content.push_str(&format!("\nAvailable tools: {tools}"));
-        }
-        messages[0].content.push_str(&format!("\nWorkspace: {}\nFor file tools supply a path in this workspace.\n", self.workspace.display()));
-        messages[0].content.push_str(if cfg!(windows){"The bash tool runs cmd.exe /C on Windows. Use Windows command syntax; use powershell.exe -NoProfile -NonInteractive -Command when PowerShell is required.\n"}else{"The bash tool runs the system shell.\n"});
-        if self.plane.is_some() {
-            let skills = self.catalog["skills"]
-                .as_array()
-                .map(|v| {
-                    v.iter()
-                        .take(64)
-                        .map(|s| {
-                            format!(
-                                "{}: {}",
-                                s["name"].as_str().unwrap_or(""),
-                                s["description"].as_str().unwrap_or("")
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-                .unwrap_or_default();
-            let defer_threshold = mcp_defer_threshold();
-            let eligible_mcp: Vec<&serde_json::Value> = self.catalog["tools"]
-                .as_array()
-                .map(|v| {
-                    v.iter()
-                        .filter(|t| {
-                            self.mode != meg_tui::Mode::Plan
-                                || t["readOnly"].as_bool() == Some(true)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let deferred_mcp = eligible_mcp.len() > defer_threshold;
-            let tools = eligible_mcp
-                .iter()
-                .map(|t| {
-                    let alias = t["alias"].as_str().unwrap_or("");
-                    if deferred_mcp {
-                        let desc: String = t["description"]
-                            .as_str()
-                            .unwrap_or("")
-                            .chars()
-                            .take(72)
-                            .collect();
-                        format!("{alias}: {desc}")
-                    } else {
-                        let desc: String = t["description"]
-                            .as_str()
-                            .unwrap_or("")
-                            .chars()
-                            .take(160)
-                            .collect();
-                        if self.shim.tools.is_empty() {
-                            format!("{alias}: {desc}; args schema {}", t["inputSchema"])
-                        } else {
-                            format!("{alias}: {desc}")
-                        }
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            if !tools.is_empty() {
-                if deferred_mcp {
-                    messages[0].content.push_str(&format!(
-                        "\nDeferred MCP tools ({} connected; schemas withheld to save context - call load_mcp_tool with query or names before invoking):\n{tools}\n",
-                        eligible_mcp.len()
-                    ));
-                } else {
-                    messages[0].content.push_str(&format!("\nConnected MCP tools:\n{tools}\n"));
-                }
-            }
-            if !skills.is_empty() {
-                messages[0].content.push_str(&format!("\nAvailable skills (use read_skill when relevant):\n{skills}\n"));
-            }
-        }
-        let guidance_block = collect_workspace_guidance(&self.workspace);
-        if !guidance_block.is_empty() {
-            messages[0].content.push_str(&guidance_block);
-        }
+            let suffix = self
+                .frozen_system_suffix
+                .get_or_init(|| self.build_frozen_system_suffix());
+            messages[0].content.push_str(suffix);
         }
         let mut raw = String::new();
         let mut shown = String::new();
@@ -557,11 +488,15 @@ impl LoopEngine for ShimEngine {
         self.emit(RunnerMsg::Online(result.is_ok()));
         result
     }
-    async fn verify_before_finish(&self, _answer: &str) -> Result<Option<String>> {
+    async fn verify_before_finish(&self, answer: &str) -> Result<Option<String>> {
         if self.mode == meg_tui::Mode::Plan {
             return Ok(None);
         }
         let edited: Vec<std::path::PathBuf> = self.edited_files.lock().unwrap().clone();
+        let builtin_used = self
+            .builtin_verify_withholds
+            .load(std::sync::atomic::Ordering::SeqCst);
+        if builtin_used == 0 {
         // 1. Diff-scoped anti-stub & false-zero check (skips pre-existing upstream lines & bulk unpacks).
         let stub_mode = anti_stub_mode();
         if stub_mode != "off" {
@@ -574,6 +509,7 @@ impl LoopEngine for ShimEngine {
                         stub_findings.join(" | ")
                     );
                 } else {
+                    self.builtin_verify_withholds.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     return Ok(Some(format!(
                         "[ANTI_STUB_GATE WITHHOLD] Incomplete stub or false-zero handler detected in newly edited code:\n{}\nFix all items above and verify before declaring completion.",
                         stub_findings.join("\n")
@@ -601,6 +537,7 @@ impl LoopEngine for ShimEngine {
                 }
                 Err(e) => {
                     self.verify_passed.store(false, std::sync::atomic::Ordering::SeqCst);
+                    self.builtin_verify_withholds.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     return Ok(Some(format!(
                         "[+OO VERIFICATION WITHHOLD] External check failed:\n{e}\nFix the underlying code (never protected tests) and try again."
                     )));
@@ -610,15 +547,166 @@ impl LoopEngine for ShimEngine {
             // 3. Strict AEPN check when --require-verify is active: tests must be green AFTER the last code edit.
             let tests_green = self.aepn.lock().unwrap().p_tests_green;
             if tests_green == 0 {
-                return Ok(Some(
+                self.builtin_verify_withholds.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    return Ok(Some(
                     "[AEPN VERIFICATION WITHHOLD] Code was edited without a passing verification command afterward. Run your test/build check via bash before finishing.".into()
                 ));
+            }
+        }
+        }
+        // 4. User-configured mechanical Stop hooks (.meg/hooks.json).
+        let stop_blocks = self
+            .stop_hook_blocks
+            .load(std::sync::atomic::Ordering::SeqCst);
+        if !self.hooks.stop.is_empty() && stop_blocks < self.hooks.max_stop_blocks() {
+            let ws = self.workspace.clone();
+            let hooks = self.hooks.clone();
+            let cancel = self.cancel.clone();
+            let answer_owned = answer.to_string();
+            let edited_strs: Vec<String> = edited.iter().map(|p| p.display().to_string()).collect();
+            let hook_res = tokio::task::spawn_blocking(move || {
+                hooks.run_stop(&ws, &answer_owned, &edited_strs, stop_blocks, &cancel.0)
+            })
+            .await?;
+            if let Some(block_msg) = hook_res {
+                self.stop_hook_blocks
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                return Ok(Some(block_msg));
             }
         }
         Ok(None)
     }
 }
 
+
+
+impl ShimEngine {
+    /// Build the immutable per-run system suffix once so `messages[0]` remains
+    /// byte-stable across turns and preserves LLM KV prefix caching.
+    fn build_frozen_system_suffix(&self) -> String {
+        let mut suffix = String::new();
+        if self.shim.tools.is_empty() {
+            let tools = if self.mode == meg_tui::Mode::Plan {
+                "read_file {path, offset?, limit?, line_numbers?}; search_files {pattern}; grep_files {pattern, path?, glob?, case_insensitive?, context_lines?, max_results?}; glob_grep {pattern, path?, glob?, case_insensitive?, context_lines?, max_results?}; list_dir {path?}; web_fetch {url, max_chars?, timeout_seconds?}; todo {items:[{text,done}]}".into()
+            } else {
+                let mut pairs: Vec<(&str, &str)> = self
+                    .registry
+                    .stubs
+                    .iter()
+                    .map(|(n, d)| (n.as_str(), d.as_str()))
+                    .collect();
+                pairs.sort_by_key(|(n, _)| *n);
+                format!(
+                    "{}; web_fetch {{url, max_chars?, timeout_seconds?}}; todo {{items:[{{text,done}}]}}",
+                    pairs
+                        .into_iter()
+                        .map(|(n, d)| format!("{n}: {d}"))
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                )
+            };
+            suffix.push_str(&format!("\nAvailable tools: {tools}"));
+        }
+        suffix.push_str(&format!(
+            "\nWorkspace: {}\nFor file tools supply a path in this workspace.\n",
+            self.workspace.display()
+        ));
+        suffix.push_str(if cfg!(windows) {
+            "The bash tool runs cmd.exe /C on Windows. Use Windows command syntax; use powershell.exe -NoProfile -NonInteractive -Command when PowerShell is required.\n"
+        } else {
+            "The bash tool runs the system shell.\n"
+        });
+        if self.plane.is_some() {
+            let mut skill_rows: Vec<(String, String)> = self.catalog["skills"]
+                .as_array()
+                .map(|v| {
+                    v.iter()
+                        .take(64)
+                        .map(|s| {
+                            (
+                                s["name"].as_str().unwrap_or("").to_string(),
+                                s["description"].as_str().unwrap_or("").to_string(),
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            skill_rows.sort_by(|a, b| a.0.cmp(&b.0));
+            let skills = skill_rows
+                .into_iter()
+                .map(|(n, d)| format!("{n}: {d}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let defer_threshold = mcp_defer_threshold();
+            let mut eligible_mcp: Vec<&serde_json::Value> = self.catalog["tools"]
+                .as_array()
+                .map(|v| {
+                    v.iter()
+                        .filter(|t| {
+                            self.mode != meg_tui::Mode::Plan
+                                || t["readOnly"].as_bool() == Some(true)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            eligible_mcp.sort_by(|a, b| {
+                a["alias"]
+                    .as_str()
+                    .unwrap_or("")
+                    .cmp(b["alias"].as_str().unwrap_or(""))
+            });
+            let deferred_mcp = eligible_mcp.len() > defer_threshold;
+            let tools = eligible_mcp
+                .iter()
+                .map(|t| {
+                    let alias = t["alias"].as_str().unwrap_or("");
+                    if deferred_mcp {
+                        let desc: String = t["description"]
+                            .as_str()
+                            .unwrap_or("")
+                            .chars()
+                            .take(72)
+                            .collect();
+                        format!("{alias}: {desc}")
+                    } else {
+                        let desc: String = t["description"]
+                            .as_str()
+                            .unwrap_or("")
+                            .chars()
+                            .take(160)
+                            .collect();
+                        if self.shim.tools.is_empty() {
+                            format!("{alias}: {desc}; args schema {}", t["inputSchema"])
+                        } else {
+                            format!("{alias}: {desc}")
+                        }
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !tools.is_empty() {
+                if deferred_mcp {
+                    suffix.push_str(&format!(
+                        "\nDeferred MCP tools ({} connected; schemas withheld to save context - call load_mcp_tool with query or names before invoking):\n{tools}\n",
+                        eligible_mcp.len()
+                    ));
+                } else {
+                    suffix.push_str(&format!("\nConnected MCP tools:\n{tools}\n"));
+                }
+            }
+            if !skills.is_empty() {
+                suffix.push_str(&format!(
+                    "\nAvailable skills (use read_skill when relevant):\n{skills}\n"
+                ));
+            }
+        }
+        let guidance_block = collect_workspace_guidance(&self.workspace);
+        if !guidance_block.is_empty() {
+            suffix.push_str(&guidance_block);
+        }
+        suffix
+    }
+}
 
 pub(crate) fn visible_preview(raw: &str) -> String {
     let protocol = raw
@@ -1206,6 +1294,7 @@ pub(crate) fn build_tool_specs_with_threshold(
             }
         }
     }
+    specs.sort_by(|a, b| a.name.cmp(&b.name));
     specs
 }
 

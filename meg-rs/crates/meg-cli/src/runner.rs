@@ -419,6 +419,12 @@ pub(crate) async fn run_request_detailed(
             target_deliverables: targets,
         })
     };
+    let hooks = Arc::new(meg_tools::hooks::HookRegistry::load(&request.workspace));
+    let max_verify_withholds = if hooks.stop.is_empty() {
+        1u32
+    } else {
+        (1 + hooks.max_stop_blocks()) as u32
+    };
     let loop_config = meg_core::LoopConfig {
         max_steps,
         workspace: Some(request.workspace.clone()),
@@ -430,6 +436,7 @@ pub(crate) async fn run_request_detailed(
         freehand_mode,
         context_api,
         interactive_chat,
+        max_verify_withholds,
         ..meg_core::LoopConfig::default()
     };
     let receipt_workspace = request.workspace.clone();
@@ -464,6 +471,10 @@ pub(crate) async fn run_request_detailed(
         cancel: request.cancel,
         mode: request.mode,
         casual_chat,
+        hooks,
+        frozen_system_suffix: std::sync::OnceLock::new(),
+        builtin_verify_withholds: std::sync::atomic::AtomicUsize::new(0),
+        stop_hook_blocks: std::sync::atomic::AtomicUsize::new(0),
         next_tool: std::sync::atomic::AtomicUsize::new(1),
         guard: Arc::new(std::sync::Mutex::new(deliverable_guard)),
         read_only_lock,

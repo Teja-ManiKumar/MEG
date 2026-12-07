@@ -6,6 +6,7 @@ pub mod deliverable_guard;
 pub mod edit;
 pub mod fs_tools;
 pub mod grep;
+pub mod hooks;
 pub mod journal;
 pub mod ledger;
 pub mod lsp;
