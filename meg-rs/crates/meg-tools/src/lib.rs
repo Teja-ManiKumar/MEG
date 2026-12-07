@@ -3,6 +3,7 @@
 pub mod ast;
 pub mod async_job;
 pub mod bash;
+pub mod dap;
 pub mod deliverable_guard;
 pub mod edit;
 pub mod fs_tools;

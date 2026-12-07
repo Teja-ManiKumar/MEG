@@ -40,8 +40,11 @@
   - Wired sub-millisecond write-through AST syntax delta warnings into `edit_file` (`str_replace` + `apply_hashline_patch`) and `write_file`, and gated `ast_symbol` behind `MEG_AST_TOOL=1` to keep the default tool schema menu at zero token tax.
   - **Verified Gate:** `497/497` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.
 
-## Open Milestones
+- [x] **Phase 13B (`v0.5.0-dev` -- Native DAP Debugger):**
+  - Added pure-Rust stdio Debug Adapter Protocol client (`meg-tools::dap`) gated behind `MEG_DAP_TOOL=1` (zero default tool-menu token bloat, zero new crate dependencies).
+  - Supports allowlisted adapters (`auto`, `debugpy`, `codelldb`, `lldb-dap`, `dlv`, and workspace `.meg/dap.json` profiles), breakpoint verification, stack traces, local variable dumps, watch evaluation, `.env*` airlock, workspace confinement, ambient secret env stripping, SAL scrubbing, 2 MiB frame caps, cancellation, and kill-on-drop child cleanup.
+  - **Verified Gate:** `501/501` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.
 
-- [ ] **Phase 13B (Native DAP Debugger):** Pure-Rust stdio DAP client (`debug_inspect`) for breakpoint/locals/stack inspection without print-statement diffs.
+## Open Milestones
 - [ ] **Phase 13C (Remote MCP OAuth 2.1 + PKCE):** Loopback OAuth 2.1 + PKCE flow stored in the native OS Credential Vault.
 - [ ] **Public Same-Model Benchmarks:** Run blind, reproducible live-model benchmarks (`meg` vs. Pi / OpenCode on identical models & standard API keys across Terminal-Bench 2.0 / SWE-bench Lite) and publish raw trajectories, `pass@1`, wall-clock latency, and token cost.

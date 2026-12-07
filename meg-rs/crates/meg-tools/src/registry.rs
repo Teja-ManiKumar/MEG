@@ -546,6 +546,39 @@ impl ToolRegistry {
                 move |args| crate::ast::ast_symbol_tool_cancellable(&ast_ws, args, Some(&ast_cancel)),
             );
         }
+        if std::env::var("MEG_DAP_TOOL").as_deref() == Ok("1") {
+            let dap_ws = workspace.to_path_buf();
+            let dap_cancel = cancel.clone();
+            registry.register_with_schema(
+                "debug_inspect",
+                "Run a local DAP debugger to hit breakpoints and dump stack/locals/watch values without editing files: {program, adapter?, args?, cwd?, breakpoints?, evaluate?, timeout_seconds?}.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "program": { "type": "string", "description": "Workspace-relative path to the script or binary to debug." },
+                        "adapter": { "type": "string", "description": "Allowlisted adapter ('auto', 'debugpy', 'codelldb', 'lldb-dap', 'dlv', or profile from .meg/dap.json)." },
+                        "args": { "type": "array", "items": { "type": "string" } },
+                        "cwd": { "type": "string" },
+                        "breakpoints": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "file": { "type": "string" },
+                                    "line": { "type": "integer", "minimum": 1 },
+                                    "condition": { "type": "string" }
+                                },
+                                "required": ["file", "line"]
+                            }
+                        },
+                        "evaluate": { "type": "array", "items": { "type": "string" } },
+                        "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 60 }
+                    },
+                    "required": ["program"]
+                }),
+                move |args| crate::dap::debug_inspect_cancellable(&dap_ws, args, Some(&dap_cancel)),
+            );
+        }
         if std::env::var("MEG_ASYNC_JOB").as_deref() == Ok("1") {
             let mgr = Arc::new(crate::async_job::AsyncJobManager::new());
             let ws_job = workspace.to_path_buf();
