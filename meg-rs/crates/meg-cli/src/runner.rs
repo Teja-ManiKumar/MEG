@@ -369,7 +369,15 @@ pub(crate) async fn run_request_detailed(
     } else {
         ToolRegistry::with_cancellation(&request.workspace, request.cancel.0.clone())
     });
-    shim.tools = build_tool_specs(&registry, request.mode, &catalog, plane.is_some());
+    let interactive_chat = tx.is_some();
+    let casual_chat = interactive_chat
+        && meg_core::is_conversational_prompt(&request.goal)
+        && request.attachments.is_empty();
+    shim.tools = if casual_chat {
+        Vec::new()
+    } else {
+        build_tool_specs(&registry, request.mode, &catalog, plane.is_some())
+    };
     let executor_shim = if let Some(exec_model) = &extras.executor_model {
         let (mut es, exec_profile) = build_role_shim(
             exec_model,
@@ -421,6 +429,7 @@ pub(crate) async fn run_request_detailed(
         timeout_budget_secs: Some(timeout_budget_secs),
         freehand_mode,
         context_api,
+        interactive_chat,
         ..meg_core::LoopConfig::default()
     };
     let receipt_workspace = request.workspace.clone();
@@ -454,6 +463,7 @@ pub(crate) async fn run_request_detailed(
         workspace: request.workspace,
         cancel: request.cancel,
         mode: request.mode,
+        casual_chat,
         next_tool: std::sync::atomic::AtomicUsize::new(1),
         guard: Arc::new(std::sync::Mutex::new(deliverable_guard)),
         read_only_lock,

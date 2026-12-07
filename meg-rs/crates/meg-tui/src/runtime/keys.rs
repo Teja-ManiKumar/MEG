@@ -647,7 +647,15 @@ impl Controller {
             }
             KeyCode::Up | KeyCode::Down => {
                 let down = key.code == KeyCode::Down;
-                if input_visual_rows(self.editor_width, &self.state.input) > 1 {
+                if ctrl || alt || key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) {
+                    if down {
+                        self.state.transcript_scroll =
+                            self.state.transcript_scroll.saturating_sub(3);
+                    } else {
+                        self.state.transcript_scroll =
+                            self.state.transcript_scroll.saturating_add(3);
+                    }
+                } else if input_visual_rows(self.editor_width, &self.state.input) > 1 {
                     if let Some(pos) = vertical_cursor(
                         &self.state.input,
                         self.state.cursor_position,

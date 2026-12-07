@@ -301,17 +301,17 @@ fn render_pro_transcript(f: &mut Frame, area: Rect, st: &WorkstationState, pal: 
         }
     }
 
-    let total = lines.len();
+    let paragraph = Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .style(Style::default().bg(pal.viewport_bg).fg(pal.viewport_fg));
+    let total = paragraph.line_count(inner.width);
     let visible = inner.height as usize;
     let max_scroll = total.saturating_sub(visible);
     let scroll_from_bottom = usize::from(st.transcript_scroll).min(max_scroll);
     let top_row = max_scroll.saturating_sub(scroll_from_bottom);
 
     f.render_widget(
-        Paragraph::new(lines)
-            .wrap(Wrap { trim: false })
-            .scroll((top_row.min(u16::MAX as usize) as u16, 0))
-            .style(Style::default().bg(pal.viewport_bg).fg(pal.viewport_fg)),
+        paragraph.scroll((top_row.min(u16::MAX as usize) as u16, 0)),
         inner,
     );
 }

@@ -217,6 +217,19 @@ fn every_advertised_command_reaches_its_implementation_and_local_commands_stay_l
         .unwrap()
         .success());
     run(&mut c, &mut seen, "/diff");
+    run(&mut c, &mut seen, "/goal set Verify goal lifecycle");
+    assert!(root.join(".meg/GOAL.md").is_file());
+    c.submit_line("/goal status").unwrap();
+    c.submit_line("/goal pause").unwrap();
+    assert!(std::fs::read_to_string(root.join(".meg/GOAL.md"))
+        .unwrap()
+        .contains("Status: paused"));
+    c.submit_line("/goal resume").unwrap();
+    assert!(std::fs::read_to_string(root.join(".meg/GOAL.md"))
+        .unwrap()
+        .contains("Status: active"));
+    c.submit_line("/goal clear").unwrap();
+    assert!(!root.join(".meg/GOAL.md").exists());
     let messages = c.state.conversation.len();
     run(&mut c, &mut seen, "/clear");
     assert!(c.state.transcript.is_empty());

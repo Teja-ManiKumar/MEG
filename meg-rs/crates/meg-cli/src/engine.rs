@@ -21,6 +21,7 @@ pub(crate) struct ShimEngine {
     pub(crate) workspace: std::path::PathBuf,
     pub(crate) cancel: meg_core::CancellationToken,
     pub(crate) mode: meg_tui::Mode,
+    pub(crate) casual_chat: bool,
     pub(crate) next_tool: std::sync::atomic::AtomicUsize,
     pub(crate) guard: Arc<std::sync::Mutex<meg_tools::deliverable_guard::DeliverableGuard>>,
     pub(crate) read_only_lock: Arc<meg_tools::deliverable_guard::ReadOnlyLock>,
@@ -403,6 +404,7 @@ impl LoopEngine for ShimEngine {
     async fn generate(&self, transcript: &[ChatMessage]) -> Result<String> {
         self.emit(RunnerMsg::StreamStart);
         let mut messages = transcript.to_vec();
+        if !self.casual_chat {
         if self.shim.tools.is_empty() {
             let tools = if self.mode == meg_tui::Mode::Plan {
                 "read_file {path, offset?, limit?, line_numbers?}; search_files {pattern}; grep_files {pattern, path?, glob?, case_insensitive?, context_lines?, max_results?}; glob_grep {pattern, path?, glob?, case_insensitive?, context_lines?, max_results?}; list_dir {path?}; web_fetch {url, max_chars?, timeout_seconds?}; todo {items:[{text,done}]}".into()
@@ -496,6 +498,7 @@ impl LoopEngine for ShimEngine {
         let guidance_block = collect_workspace_guidance(&self.workspace);
         if !guidance_block.is_empty() {
             messages[0].content.push_str(&guidance_block);
+        }
         }
         let mut raw = String::new();
         let mut shown = String::new();
@@ -1246,7 +1249,7 @@ pub(crate) fn forward_agent_event(tx: &Option<Sender<RunnerMsg>>, value: serde_j
 pub(crate) fn collect_workspace_guidance(workspace: &Path) -> String {
     const MAX_TOTAL_BYTES: usize = 32 * 1024;
     const MAX_FILE_BYTES: u64 = 16 * 1024;
-    const MAX_DEPTH: usize = 4;
+    let max_depth: usize = if meg_core::is_project_root(workspace) { 4 } else { 0 };
 
     let mut files: Vec<(usize, String, std::path::PathBuf)> = Vec::new();
     let mut stack: Vec<(std::path::PathBuf, usize)> = vec![(workspace.to_path_buf(), 0)];
@@ -1272,7 +1275,7 @@ pub(crate) fn collect_workspace_guidance(workspace: &Path) -> String {
                     .replace('\\', "/");
                 files.push((depth, rel, path));
             } else if ft.is_dir()
-                && depth < MAX_DEPTH
+                && depth < max_depth
                 && !matches!(
                     name.as_str(),
                     ".git" | ".meg" | ".loop" | "target" | "node_modules" | "dist" | "build" | "__pycache__" | ".venv" | "venv"

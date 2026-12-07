@@ -561,7 +561,7 @@ fn render_footer(f: &mut Frame, area: Rect, st: &WorkstationState, pal: &Palette
         return;
     }
     let hint = if area.width >= 110 {
-        "/ commands   Ctrl+T thinking   PgUp/PgDn scroll"
+        "/ commands   Ctrl+T thinking   Wheel/PgUp/Ctrl+Up scroll"
     } else {
         "/ commands"
     };

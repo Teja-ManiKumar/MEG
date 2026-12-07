@@ -216,6 +216,13 @@ command_table![
         true
     ),
     (
+        Goal,
+        "/goal",
+        "Manage persistent workspace goal (.meg/GOAL.md): status|set|run|pause|resume|clear",
+        true,
+        true
+    ),
+    (
         Todo,
         "/todo",
         "View, add, complete or clear task items",
@@ -382,7 +389,7 @@ impl Controller {
             }
             Help => {
                 self.system(COMMANDS.iter().map(|c| format!("{:<12} {}", c.name, c.description)).collect::<Vec<_>>().join("\n"));
-                self.system("Enter send · Shift/Alt+Enter newline · Tab complete command · Ctrl+P commands\nEsc stop/close · Ctrl+C cancel/clear · Ctrl+D exit · Ctrl+T thinking · PgUp/PgDn scroll\n@path attaches a workspace text file to the next message.");
+                self.system("Enter send · Shift/Alt+Enter newline · Tab complete command · Ctrl+P commands\nEsc stop/close · Ctrl+C cancel/clear · Ctrl+D exit · Ctrl+T thinking · Wheel/PgUp/PgDn/Ctrl+Up/Down scroll\n@path attaches a workspace text file to the next message.");
             }
             Resume => {
                 let store = self.store.as_ref().context("Session storage unavailable")?;
@@ -463,6 +470,96 @@ impl Controller {
                 let mut notes: Vec<String> = if path.exists() { serde_json::from_slice(&std::fs::read(&path)?)? } else { Vec::new() };
                 if let Some(note) = args.strip_prefix("add ") { notes.push(note.into()); atomic_json(&path,&notes)?; self.system("Workspace note saved."); }
                 else { let query = args.strip_prefix("search ").unwrap_or(args).to_lowercase(); self.system(notes.iter().filter(|n| n.to_lowercase().contains(&query)).map(|n| format!("• {n}")).collect::<Vec<_>>().join("\n")); }
+            }
+            Goal => {
+                let meg_dir = std::path::Path::new(&self.state.cwd).join(".meg");
+                let goal_path = meg_dir.join("GOAL.md");
+                let budget_path = meg_dir.join("goal-budget.md");
+                let trimmed = args.trim();
+                let (sub, rest) = trimmed
+                    .split_once(char::is_whitespace)
+                    .unwrap_or((trimmed, ""));
+                let sub_lower = sub.to_ascii_lowercase();
+                match sub_lower.as_str() {
+                    "" | "status" => {
+                        if goal_path.is_file() {
+                            let body = std::fs::read_to_string(&goal_path).unwrap_or_default();
+                            let budget = if budget_path.is_file() {
+                                format!(
+                                    "\n\n--- Budget ({}) ---\n{}",
+                                    budget_path.display(),
+                                    std::fs::read_to_string(&budget_path).unwrap_or_default().trim()
+                                )
+                            } else {
+                                String::new()
+                            };
+                            self.system(format!(
+                                "Goal file: {}\n{}{budget}\n\nCommands: /goal set <text> | /goal run | /goal pause | /goal resume | /goal clear",
+                                goal_path.display(),
+                                body.trim()
+                            ));
+                        } else {
+                            self.system("No active goal (.meg/GOAL.md not found).\nUse /goal set <description> to create one, then /goal run to execute it.");
+                        }
+                    }
+                    "clear" => {
+                        let _ = std::fs::remove_file(&goal_path);
+                        let _ = std::fs::remove_file(&budget_path);
+                        self.state.notice = "Workspace goal cleared.".into();
+                        self.system("Cleared .meg/GOAL.md and .meg/goal-budget.md.");
+                    }
+                    "pause" | "resume" => {
+                        anyhow::ensure!(goal_path.is_file(), "No .meg/GOAL.md to {sub_lower}; use /goal set <text> first");
+                        let desired = if sub_lower == "pause" { "paused" } else { "active" };
+                        let old = std::fs::read_to_string(&goal_path)?;
+                        let updated = if old.lines().any(|l| l.trim_start().starts_with("Status:")) {
+                            old.lines()
+                                .map(|l| if l.trim_start().starts_with("Status:") { format!("Status: {desired}") } else { l.to_string() })
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                                + "\n"
+                        } else {
+                            format!("Status: {desired}\n\n{old}")
+                        };
+                        std::fs::write(&goal_path, updated)?;
+                        self.state.notice = format!("Goal {desired}.");
+                        self.system(format!("Updated {} -> Status: {desired}", goal_path.display()));
+                    }
+                    "run" => {
+                        anyhow::ensure!(!self.state.busy, "Stop the active run before running /goal");
+                        anyhow::ensure!(goal_path.is_file(), "No .meg/GOAL.md found; use /goal set <text> first");
+                        let raw = std::fs::read_to_string(&goal_path)?;
+                        anyhow::ensure!(
+                            !raw.lines().any(|l| l.trim().eq_ignore_ascii_case("Status: paused")),
+                            "Goal is paused; run /goal resume first"
+                        );
+                        self.state.mode = Mode::Build;
+                        return Ok(Some(format!(
+                            "Execute the workspace goal from .meg/GOAL.md and verify deliverables:\n\n{}",
+                            raw.trim()
+                        )));
+                    }
+                    "set" => {
+                        let desc = rest.trim();
+                        anyhow::ensure!(!desc.is_empty(), "Usage: /goal set <description>");
+                        std::fs::create_dir_all(&meg_dir)?;
+                        std::fs::write(&goal_path, format!("# Goal\n\nStatus: active\n\n{desc}\n"))?;
+                        if !budget_path.exists() {
+                            std::fs::write(&budget_path, "# Goal Budget\n\n- Keep edits minimal and verify before finishing.\n")?;
+                        }
+                        self.state.notice = "Workspace goal saved.".into();
+                        self.system(format!("Saved goal to {}.\nRun /goal run to start executing it, or /goal status to inspect.", goal_path.display()));
+                    }
+                    _ => {
+                        std::fs::create_dir_all(&meg_dir)?;
+                        std::fs::write(&goal_path, format!("# Goal\n\nStatus: active\n\n{trimmed}\n"))?;
+                        if !budget_path.exists() {
+                            std::fs::write(&budget_path, "# Goal Budget\n\n- Keep edits minimal and verify before finishing.\n")?;
+                        }
+                        self.state.notice = "Workspace goal saved.".into();
+                        self.system(format!("Saved goal to {}.\nRun /goal run to start executing it, or /goal status to inspect.", goal_path.display()));
+                    }
+                }
             }
             Todo => {
                 if let Some(task) = args.strip_prefix("add ") { self.state.plan_steps.push((false,task.into())); }

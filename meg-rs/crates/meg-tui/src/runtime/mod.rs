@@ -541,6 +541,7 @@ impl Controller {
         } else {
             meg_core::shim_client::encode_user_multimodal(&goal, &attachments)
         });
+        self.state.transcript_scroll = 0;
         self.state.transcript.push(format!("❯ {display}"));
         self.state.stream = Some(StreamState {
             is_thinking_collapsed: true,
@@ -639,6 +640,11 @@ impl Drop for TerminalGuard {
 }
 pub fn tui_restore() -> Result<()> {
     use std::io::Write;
+    let _ = crossterm::execute!(
+        std::io::stdout(),
+        crossterm::event::DisableMouseCapture,
+        crossterm::event::DisableBracketedPaste
+    );
     let _ = crossterm::terminal::disable_raw_mode();
     let mut out = std::io::stdout();
     out.write_all(RESET_SEQUENCE.as_bytes())?;
@@ -670,7 +676,8 @@ pub fn run_app_with_services(
     crossterm::execute!(
         std::io::stdout(),
         crossterm::terminal::EnterAlternateScreen,
-        crossterm::event::EnableBracketedPaste
+        crossterm::event::EnableBracketedPaste,
+        crossterm::event::EnableMouseCapture
     )?;
     static HOOK: std::sync::Once = std::sync::Once::new();
     HOOK.call_once(|| {

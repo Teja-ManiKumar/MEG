@@ -293,6 +293,7 @@ pub struct LoopConfig {
     pub timeout_budget_secs: Option<u64>,
     pub freehand_mode: bool,
     pub context_api: bool,
+    pub interactive_chat: bool,
 }
 
 impl Default for LoopConfig {
@@ -309,6 +310,7 @@ impl Default for LoopConfig {
             timeout_budget_secs: None,
             freehand_mode: false,
             context_api: false,
+            interactive_chat: false,
         }
     }
 }
@@ -346,13 +348,20 @@ pub async fn run_loop_with_config(
     // Pre-turn workspace indexer (Sentra pattern): full repo recon before
     // Turn 1 in 0 extra API calls -- prefers explicit config.workspace, with
     // MEG_INDEX_DIR as an optional override.
+    let casual_chat = config.interactive_chat
+        && is_conversational_prompt(goal)
+        && config.user_attachments.is_empty();
     let index_root = std::env::var_os("MEG_INDEX_DIR")
         .map(PathBuf::from)
         .or_else(|| config.workspace.clone());
     if engine.is_cancelled() {
         anyhow::bail!("Run cancelled");
     }
-    let workspace_map = match index_root.filter(|p| p.is_dir()) {
+    let skip_workspace_index = casual_chat
+        || (config.interactive_chat
+            && std::env::var_os("MEG_INDEX_DIR").is_none()
+            && index_root.as_deref().is_some_and(|p| !is_project_root(p)));
+    let workspace_map = match if skip_workspace_index { None } else { index_root.filter(|p| p.is_dir()) } {
         Some(dir) => tokio::task::spawn_blocking(move || {
             crate::indexer::index_workspace_with_budget(
                 &dir,
@@ -377,7 +386,9 @@ pub async fn run_loop_with_config(
     };
     let mut messages = vec![ChatMessage {
         role: "system".into(),
-        content: if config.freehand_mode {
+        content: if casual_chat {
+            system_prompt_chat()
+        } else if config.freehand_mode {
             system_prompt_freehand(goal, config.workspace.as_deref())
         } else if config.native_tools {
             system_prompt_native(goal)
@@ -392,7 +403,11 @@ pub async fn run_loop_with_config(
             .cloned(),
     );
     let goal_msg_idx = messages.len();
-    let goal_body = format!("{recon}GOAL: {goal}");
+    let goal_body = if casual_chat {
+        goal.to_string()
+    } else {
+        format!("{recon}GOAL: {goal}")
+    };
     messages.push(if config.user_attachments.is_empty() {
         ChatMessage {
             role: "user".into(),
@@ -997,7 +1012,8 @@ pub async fn run_loop_with_config(
                         Value::String(s) => s.clone(),
                         other => other.to_string(),
                     };
-                    if config.native_tools
+                    if !casual_chat
+                        && config.native_tools
                         && prose_reprompt_count < 2
                         && step + 1 < config.max_steps
                         && looks_like_interim_plan(&answer)
@@ -1521,12 +1537,112 @@ fn looks_like_broken_tool_attempt(raw: &str) -> bool {
         || contains_leaked_tool_markup(raw)
 }
 
-fn looks_like_interim_plan(raw: &str) -> bool {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 600 || trimmed.contains("```") {
+/// Returns true if `dir` looks like an actual software project root rather
+/// than a generic user home directory (so interactive TUI sessions avoid
+/// indexing or crawling unrelated folders).
+pub fn is_project_root(dir: &std::path::Path) -> bool {
+    const MARKERS: &[&str] = &[
+        ".git",
+        "Cargo.toml",
+        "package.json",
+        "pyproject.toml",
+        "setup.py",
+        "go.mod",
+        "CMakeLists.txt",
+        "Makefile",
+        "pom.xml",
+        "build.gradle",
+        "AGENTS.md",
+        "CLAUDE.md",
+    ];
+    MARKERS.iter().any(|m| dir.join(m).exists())
+}
+
+/// Detects lightweight greetings / casual chat in interactive TUI sessions so
+/// MEG replies directly in one fast, low-token turn without injecting repo maps,
+/// skill catalogs, or tool-forcing benchmark guards.
+pub fn is_conversational_prompt(goal: &str) -> bool {
+    let trimmed = goal.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 120
+        || trimmed.contains('\n')
+        || trimmed.contains("```")
+    {
+        return false;
+    }
+    if trimmed.starts_with('/') || trimmed.contains('@') {
         return false;
     }
     let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("http://")
+        || lower.contains("https://")
+        || lower.contains('/')
+        || lower.contains('\\')
+    {
+        return false;
+    }
+    let normalized: String = lower
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c.is_ascii_whitespace() { c } else { ' ' })
+        .collect();
+    let words: Vec<&str> = normalized.split_whitespace().collect();
+    if words.is_empty() || words.len() > 12 {
+        return false;
+    }
+    let joined = words.join(" ");
+    const GREETINGS: &[&str] = &[
+        "hi", "hii", "hiii", "hello", "hey", "heyy", "yo", "sup", "hola", "namaste",
+        "hi meg", "hello meg", "hey meg", "hi there", "hello there", "hey there",
+        "good morning", "good afternoon", "good evening", "good night", "gm", "gn",
+        "thanks", "thank you", "thx", "ty", "ok", "okay", "cool", "nice", "great",
+        "bye", "goodbye", "ping", "test", "testing",
+        "how are you", "how r u", "who are you", "what are you",
+        "what can you do", "what do you do", "help",
+    ];
+    if GREETINGS.contains(&joined.as_str()) {
+        return true;
+    }
+    const TASK_WORDS: &[&str] = &[
+        "fix", "edit", "write", "create", "build", "run", "debug", "check", "inspect",
+        "read", "list", "search", "find", "delete", "remove", "install", "deploy",
+        "commit", "push", "refactor", "implement", "make", "add", "update", "change",
+        "show", "open", "compile", "benchmark", "audit", "verify", "clone", "git",
+        "cargo", "npm", "python", "docker", "file", "files", "repo", "folder", "dir",
+        "directory", "workspace", "code", "project", "branch", "status", "error",
+        "bug", "log", "disk", "memory", "cpu", "port", "process", "goal", "skill",
+        "mcp", "test", "tests", "crate", "script", "server", "api", "path",
+    ];
+    trimmed.ends_with('?')
+        && trimmed.len() <= 72
+        && !words.iter().any(|w| TASK_WORDS.contains(w))
+}
+
+fn system_prompt_chat() -> String {
+    concat!(
+        "You are MEG, a concise, grounded software engineering assistant.\n",
+        "Reply directly and naturally in plain text or Markdown.\n",
+        "Do not invent workspace tasks or run tools unless the user asks you to inspect, edit, or run something."
+    )
+    .to_string()
+}
+
+fn looks_like_interim_plan(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 600
+        || trimmed.contains("```")
+        || trimmed.ends_with('?')
+    {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("let me know")
+        || lower.contains("how can i help")
+        || lower.contains("what would you like")
+        || lower.contains("what can i help")
+    {
+        return false;
+    }
     let plan_cues = [
         "let me ",
         "let's ",
@@ -2175,6 +2291,13 @@ mod production_loop_regressions {
         assert!(!super::looks_like_interim_plan(
             "Here is the Rust function:\n```rust\nfn add(a: i32, b: i32) -> i32 { a + b }\n```"
         ));
+        assert!(!super::looks_like_interim_plan(
+            "Hi! I'm MEG, ready to help.\nJust let me know the goal and I'll dig in."
+        ));
+        assert!(super::is_conversational_prompt("hi"));
+        assert!(super::is_conversational_prompt("Hey MEG!"));
+        assert!(!super::is_conversational_prompt("fix the build error in src/main.rs"));
+        assert!(!super::is_conversational_prompt("what files are in this repo?"));
     }
 
     #[test]
