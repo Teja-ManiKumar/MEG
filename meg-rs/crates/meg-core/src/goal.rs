@@ -90,7 +90,7 @@ impl GoalSpec {
         let mut body_lines = Vec::new();
         let mut in_body = false;
 
-        for line in raw.lines() {
+        for line in raw.trim_start_matches('\u{feff}').lines() {
             let trimmed = line.trim();
             if !in_body {
                 if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("# Goal") {
@@ -203,7 +203,7 @@ impl GoalState {
         let p = Self::path(workspace);
         std::fs::read_to_string(&p)
             .ok()
-            .and_then(|raw| serde_json::from_str::<Self>(&raw).ok())
+            .and_then(|raw| serde_json::from_str::<Self>(raw.trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default()
     }
 

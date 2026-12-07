@@ -1,6 +1,6 @@
 # MEG Build State
 
-- **Version:** `0.3.0`
+- **Version:** `0.4.0`
 - **Active Architecture:** Pure-Rust Single Binary (`meg.exe` / `meg`) with `ServicePlane::native()` default (zero Bun/Node/DLL runtime dependency).
 - **Quality Gate:** `cargo clippy --locked --no-deps --workspace -- -D warnings` (0 warnings across all 4 pure-Rust crates), full Rust workspace test suite across Ubuntu, macOS, and Windows, plus Python `meg-eval` offline tests and protected-path test integrity guard.
 
@@ -27,12 +27,12 @@
 
 - [x] **Phase 11 (100% Pure-Rust Repository Consolidation & CI Polish):** Relocated embedded builtin skills into `meg-rs/crates/meg-core/skills/`, deleted retired `meg-plane/` (Bun/TS), `meg-ffi`, `plane_client.rs`, and speculative `meg-eval/` research scripts (`evolve.py`, `rsi_guards.py`, `ablate.py`, `testsynth.py`), updated dev scripts to pure Rust, and upgraded CI/Release workflows to Node 24-native actions.
 
-- [x] **Phase 12 (A-Tier Harness Foundations ? `v0.3.0`):**
+- [x] **Phase 12 (A-Tier Harness Foundations ? `v0.4.0`):**
   - **TUI Responsiveness & Casual Fast-Path:** Added zero-bloat casual chat routing plus full mouse-wheel and keyboard transcript scrolling.
   - **KV Prefix Lock & Mechanical Hooks (`.meg/hooks.json`):** Locked `messages[0]` byte-stability (`OnceLock` frozen system suffix, deterministic tool/skill sorting, per-turn `GOAL:` moved out of system prompt) and added `PreToolUse`, `PostToolUse`, and `Stop` lifecycle hooks (`meg-tools::hooks`) with regex matchers, exit-code-2 blocking, `stop_hook_active` loop caps, secret scrubbing, and `MEG_DISABLE_HOOKS=1`.
   - **Autonomous Verified `/goal` Loop:** Added persistent `.meg/GOAL.md` + `.meg/goal-state.json` supervisor (`meg-core::goal`), zero-token deterministic `Check:` runner, cold-context 3-verdict (`MET` / `NOT_YET_MET` / `IMPOSSIBLE`) evaluator, failure fingerprinting, and hard turn/stall/rejection/unrecoverable-error exits.
   - **3-Bucket Engineered Memory & `/import`:** Added `meg-core::memory` (boot-frozen 2,000-char `RULES.md`, zero-token lazy path-scoped `.meg/rules/*.md`, overwrite-in-place `facts.json`, searchable append-only `log.jsonl`) plus read-only `/import` across `.claude`, `.codex`, `.cursor`, `.agents`, `.pi`, `.opencode`, and `.gemini`.
-  - **Verified Gate:** `490/490` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.
+  - **Verified Gate:** `492/492` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.
 
 ## Open Milestones
 

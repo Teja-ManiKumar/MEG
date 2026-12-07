@@ -78,7 +78,7 @@ fn parse_hook_entries(val: Option<&Value>) -> Vec<HookEntry> {
 }
 
 fn parse_hooks_config(raw: &str) -> Option<HooksFileConfig> {
-    let val: Value = serde_json::from_str(raw).ok()?;
+    let val: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
     if !val.is_object() {
         return None;
     }
@@ -460,14 +460,21 @@ fn execute_hook_process(
         let mut c = Command::new(&entry.command);
         c.args(&entry.args);
         c
-    } else if cfg!(windows) {
-        let mut c = Command::new("cmd.exe");
-        c.args(["/C", &entry.command]);
-        c
     } else {
-        let mut c = Command::new("sh");
-        c.args(["-c", &entry.command]);
-        c
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let mut c = Command::new("cmd.exe");
+            c.args(["/D", "/S", "/C"]);
+            c.raw_arg(format!("\"{}\"", entry.command));
+            c
+        }
+        #[cfg(not(windows))]
+        {
+            let mut c = Command::new("sh");
+            c.args(["-c", &entry.command]);
+            c
+        }
     };
     cmd.current_dir(workspace)
         .stdin(Stdio::piped())
@@ -682,5 +689,45 @@ mod tests {
                 additional_context: Some("Run cargo fmt before committing".into())
             }
         );
+    }
+
+    #[test]
+    fn bom_prefixed_hooks_json_parses_cleanly() {
+        let raw = "\u{feff}{\"PreToolUse\":[{\"matcher\":\"write_file\",\"command\":\"echo hi\"}]}";
+        let cfg = parse_hooks_config(raw).expect("UTF-8 BOM hooks.json must parse");
+        assert_eq!(cfg.pre_tool_use.len(), 1);
+        assert_eq!(cfg.pre_tool_use[0].matcher.as_deref(), Some("write_file"));
+    }
+
+    #[test]
+    fn quoted_shell_command_receives_stdin_and_blocks_with_exit_2() {
+        let ws = temp_ws("quoted-shell");
+        let py = if cfg!(windows) { "python" } else { "python3" };
+        let cmd = format!(
+            "{py} -c \"import json,sys; d=json.load(sys.stdin); p=str(d.get('tool_input',{{}}).get('path','')); sys.stderr.write('QUOTED_BLOCK') if 'locked.txt' in p else None; sys.exit(2 if 'locked.txt' in p else 0)\""
+        );
+        let cfg = serde_json::json!({
+            "PreToolUse": [{
+                "matcher": "write_file",
+                "command": cmd,
+                "timeout_seconds": 10
+            }]
+        });
+        let path = ws.join(".meg").join("hooks.json");
+        std::fs::write(&path, serde_json::to_string(&cfg).unwrap()).unwrap();
+        let reg = HookRegistry::load_from_paths(&[path]);
+        let cancel = AtomicBool::new(false);
+
+        let blocked = reg.run_pre_tool_use(
+            &ws,
+            "write_file",
+            &serde_json::json!({"path": "locked.txt"}),
+            &cancel,
+        );
+        match blocked {
+            HookOutcome::Block { reason } => assert!(reason.contains("QUOTED_BLOCK"), "{reason}"),
+            other => panic!("expected block from quoted shell hook, got {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&ws);
     }
 }

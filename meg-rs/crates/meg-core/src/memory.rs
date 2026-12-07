@@ -116,7 +116,7 @@ pub fn collect_boot_rules(workspace: &Path) -> String {
         let Ok(raw) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let cleaned = strip_html_comments(&raw).trim().to_string();
+        let cleaned = strip_html_comments(raw.trim_start_matches('\u{feff}')).trim().to_string();
         if cleaned.is_empty() {
             continue;
         }
@@ -349,7 +349,7 @@ pub fn load_facts(workspace: &Path) -> BTreeMap<String, String> {
     let p = facts_path(workspace);
     std::fs::read_to_string(&p)
         .ok()
-        .and_then(|raw| serde_json::from_str::<BTreeMap<String, String>>(&raw).ok())
+        .and_then(|raw| serde_json::from_str::<BTreeMap<String, String>>(raw.trim_start_matches('\u{feff}')).ok())
         .unwrap_or_default()
 }
 
@@ -422,7 +422,8 @@ pub fn load_log(workspace: &Path) -> Vec<LogEntry> {
     let Ok(raw) = std::fs::read_to_string(&p) else {
         return Vec::new();
     };
-    raw.lines()
+    raw.trim_start_matches('\u{feff}')
+        .lines()
         .filter_map(|l| serde_json::from_str::<LogEntry>(l).ok())
         .collect()
 }
