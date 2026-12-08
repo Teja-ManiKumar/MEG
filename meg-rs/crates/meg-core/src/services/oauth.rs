@@ -94,7 +94,7 @@ fn base64url_encode(input: &[u8]) -> String {
 fn hex_to_bytes(hex: &str) -> Vec<u8> {
     let bytes = hex.as_bytes();
     let mut out = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.chunks_exact(2) {
+    for pair in bytes.as_chunks::<2>().0 {
         let hi = (pair[0] as char).to_digit(16).unwrap_or(0) as u8;
         let lo = (pair[1] as char).to_digit(16).unwrap_or(0) as u8;
         out.push((hi << 4) | lo);
@@ -437,13 +437,17 @@ mod tests {
 
     #[test]
     fn oauth_loopback_rejects_state_mismatch_csrf() {
-        let (listener, redirect_uri) = bind_loopback_listener(None).unwrap();
-        let uri_clone = redirect_uri.clone();
+        let (listener, _redirect_uri) = bind_loopback_listener(None).unwrap();
+        let addr = listener.local_addr().unwrap();
         let sender = std::thread::spawn(move || {
-            let client = reqwest::blocking::Client::new();
-            let _ = client
-                .get(format!("{uri_clone}?code=abc123&state=wrong-state"))
-                .send();
+            if let Ok(mut s) = std::net::TcpStream::connect(addr) {
+                let _ = s.write_all(
+                    b"GET /callback?code=abc123&state=wrong-state HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+                );
+                let _ = s.flush();
+                let mut sink = [0u8; 256];
+                let _ = s.read(&mut sink);
+            }
         });
         let cancel = CancellationToken(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
         let err = wait_for_loopback_callback(listener, "expected-state", Duration::from_secs(5), &cancel)
@@ -522,12 +526,16 @@ mod tests {
         let auth_url = build_authorize_url(&cfg, &redirect_uri, &pkce, state).unwrap();
         assert!(auth_url.contains("code_challenge_method=S256"), "{auth_url}");
 
-        let cb_uri = redirect_uri.clone();
+        let addr = listener.local_addr().unwrap();
         let caller = std::thread::spawn(move || {
-            let client = reqwest::blocking::Client::new();
-            let _ = client
-                .get(format!("{cb_uri}?code=test-auth-code&state=csrf-state-123"))
-                .send();
+            if let Ok(mut s) = std::net::TcpStream::connect(addr) {
+                let _ = s.write_all(
+                    b"GET /callback?code=test-auth-code&state=csrf-state-123 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+                );
+                let _ = s.flush();
+                let mut sink = [0u8; 256];
+                let _ = s.read(&mut sink);
+            }
         });
         let cancel = CancellationToken(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
         let code = wait_for_loopback_callback(listener, state, Duration::from_secs(5), &cancel).unwrap();
