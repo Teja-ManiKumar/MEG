@@ -44,6 +44,8 @@ pub struct McpConfig {
     pub headers: Option<HashMap<String, String>>,
     #[serde(default)]
     pub disabled: Option<bool>,
+    #[serde(default)]
+    pub oauth: Option<super::oauth::McpOAuthConfig>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -245,15 +247,20 @@ impl StdioTransport {
     }
 }
 
-struct HttpTransport {
+pub(crate) struct HttpTransport {
     url: String,
     headers: HashMap<String, String>,
+    oauth: Option<super::oauth::OAuthContext>,
     session_id: Mutex<Option<String>>,
     seq: AtomicU64,
 }
 
 impl HttpTransport {
-    fn new(url: &str, headers: HashMap<String, String>) -> Result<Arc<Self>> {
+    pub(crate) fn new_with_oauth(
+        url: &str,
+        headers: HashMap<String, String>,
+        oauth: Option<super::oauth::OAuthContext>,
+    ) -> Result<Arc<Self>> {
         let parsed = reqwest::Url::parse(url).context("Invalid MCP URL")?;
         if !matches!(parsed.scheme(), "http" | "https")
             || !parsed.username().is_empty()
@@ -264,12 +271,13 @@ impl HttpTransport {
         Ok(Arc::new(Self {
             url: parsed.to_string(),
             headers,
+            oauth,
             session_id: Mutex::new(None),
             seq: AtomicU64::new(1),
         }))
     }
 
-    fn request(
+    pub(crate) fn request(
         &self,
         method: &str,
         params: Value,
@@ -288,6 +296,7 @@ impl HttpTransport {
         });
         let url = self.url.clone();
         let headers = self.headers.clone();
+        let oauth_ctx = self.oauth.clone();
         let existing_sid = self.session_id.lock().unwrap().clone();
         let cancel_clone = cancel.clone();
 
@@ -296,38 +305,80 @@ impl HttpTransport {
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(timeout)
                 .build()?;
-            let mut req = client
-                .post(&url)
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json, text/event-stream");
-            if let Some(sid) = existing_sid {
-                req = req.header("Mcp-Session-Id", sid);
-            }
-            for (k, v) in headers {
-                req = req.header(&k, &v);
-            }
-            let resp = tokio::select! {
-                r = req.json(&body).send() => r?,
-                _ = cancel_clone.cancelled() => bail!("Operation cancelled"),
+            let has_explicit_auth = headers
+                .keys()
+                .any(|k| k.eq_ignore_ascii_case("authorization"));
+            let mut bearer_token = if !has_explicit_auth {
+                if let Some(ref ctx) = oauth_ctx {
+                    super::oauth::load_access_token(&ctx.server_name, ctx.vault_scope.as_deref())?
+                } else {
+                    None
+                }
+            } else {
+                None
             };
-            let status = resp.status();
-            let sid = resp
-                .headers()
-                .get("mcp-session-id")
-                .and_then(|v| v.to_str().ok())
-                .map(|s| s.to_string());
-            let bytes = tokio::select! {
-                b = resp.bytes() => b?,
-                _ = cancel_clone.cancelled() => bail!("Operation cancelled"),
-            };
-            if bytes.len() > 4 * 1024 * 1024 {
-                bail!("MCP HTTP response exceeded 4 MiB");
+
+            let mut refreshed = false;
+            loop {
+                let mut req = client
+                    .post(&url)
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json, text/event-stream");
+                if let Some(ref sid) = existing_sid {
+                    req = req.header("Mcp-Session-Id", sid);
+                }
+                for (k, v) in &headers {
+                    req = req.header(k, v);
+                }
+                if let Some(ref tok) = bearer_token {
+                    req = req.header("Authorization", format!("Bearer {tok}"));
+                }
+                let resp = tokio::select! {
+                    r = req.json(&body).send() => r?,
+                    _ = cancel_clone.cancelled() => bail!("Operation cancelled"),
+                };
+                let status = resp.status();
+                if status == reqwest::StatusCode::UNAUTHORIZED && !refreshed && !has_explicit_auth {
+                    if let Some(ref ctx) = oauth_ctx {
+                        if let Some(rt) = super::oauth::load_refresh_token(
+                            &ctx.server_name,
+                            ctx.vault_scope.as_deref(),
+                        )? {
+                            let new_tokens = super::oauth::refresh_access_token(
+                                &ctx.config,
+                                &rt,
+                                timeout.min(Duration::from_secs(15)),
+                            )
+                            .await?;
+                            super::oauth::save_tokens(
+                                &ctx.server_name,
+                                ctx.vault_scope.as_deref(),
+                                &new_tokens,
+                            )?;
+                            bearer_token = Some(new_tokens.access_token);
+                            refreshed = true;
+                            continue;
+                        }
+                    }
+                }
+                let sid = resp
+                    .headers()
+                    .get("mcp-session-id")
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.to_string());
+                let bytes = tokio::select! {
+                    b = resp.bytes() => b?,
+                    _ = cancel_clone.cancelled() => bail!("Operation cancelled"),
+                };
+                if bytes.len() > 4 * 1024 * 1024 {
+                    bail!("MCP HTTP response exceeded 4 MiB");
+                }
+                let text = String::from_utf8_lossy(&bytes).to_string();
+                if !status.is_success() {
+                    bail!("MCP HTTP endpoint returned {status}");
+                }
+                return Ok::<(Option<String>, String), anyhow::Error>((sid, text));
             }
-            let text = String::from_utf8_lossy(&bytes).to_string();
-            if !status.is_success() {
-                bail!("MCP HTTP endpoint returned {status}");
-            }
-            Ok::<(Option<String>, String), anyhow::Error>((sid, text))
         })?;
 
         if let Some(sid) = resp_sid {
@@ -521,7 +572,12 @@ impl McpHost {
     ) -> Result<(TransportKind, Vec<McpTool>)> {
         let transport = if let Some(url) = &config.url {
             let expanded = expand_environment(config.headers.as_ref())?;
-            TransportKind::Http(HttpTransport::new(url, expanded)?)
+            let oauth_ctx = config.oauth.clone().map(|oauth_cfg| super::oauth::OAuthContext {
+                server_name: name.to_string(),
+                config: oauth_cfg,
+                vault_scope: None,
+            });
+            TransportKind::Http(HttpTransport::new_with_oauth(url, expanded, oauth_ctx)?)
         } else {
             let cmd = config
                 .command
@@ -728,7 +784,7 @@ pub(crate) fn kill_child_tree(child: &mut Child) {
     let _ = child.kill();
 }
 
-fn run_async_isolated<F, T>(fut: F) -> Result<T>
+pub(crate) fn run_async_isolated<F, T>(fut: F) -> Result<T>
 where
     F: std::future::Future<Output = Result<T>> + Send + 'static,
     T: Send + 'static,

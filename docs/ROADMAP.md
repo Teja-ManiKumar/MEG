@@ -17,7 +17,7 @@ This roadmap is synchronized with [docs/STATE.md](STATE.md) and reflects only ve
 
 - [x] **Phase 13A (Tree-sitter AST Intelligence & Syntax Diagnostics):** Compiled-in Tree-sitter grammars (`meg-tools::ast`) for Rust, Python, JS, TS/TSX, Go, and C with Ring-0 confinement, `.env` airlock, Windows junction guards, and SAL secret scrubbing; AST-backed `indexer.rs` (`workspace_map`, PageRank `repo_map`, downstream callers); write-through syntax delta warnings in `edit_file`/`write_file`; and opt-in `ast_symbol` (`MEG_AST_TOOL=1`) preserving the locked default tool menu.
 - [x] **Phase 13B (Native DAP Debugger):** Opt-in `debug_inspect` (`MEG_DAP_TOOL=1`) pure-Rust stdio DAP client (`meg-tools::dap`) supporting `debugpy`, `codelldb`, `lldb-dap`, `dlv`, and `.meg/dap.json` overrides with workspace confinement, `.env*` airlock, secret env stripping, SAL scrubbing, 2 MiB frame caps, and kill-on-drop cleanup.
-- [ ] **Phase 13C (Remote MCP OAuth 2.1 + PKCE):** Loopback callback listener and PKCE token refresh persisted in `meg-core`'s OS Credential Vault for hosted remote MCP servers.
+- [x] **Phase 13C (Remote MCP OAuth 2.1 + PKCE):** Pure-Rust OAuth 2.1 + PKCE S256 (`meg-core::services::oauth`) with loopback-only (`127.0.0.1`) callback listener, CSRF `state` validation, HTTPS-only remote endpoint guard, split OS Credential Vault persistence (`mcp_at_*` / `mcp_rt_*`), automatic `401` token refresh in `HttpTransport`, and `/mcp auth` / `/mcp logout` commands.
 
 ## Open Verification Milestone
 

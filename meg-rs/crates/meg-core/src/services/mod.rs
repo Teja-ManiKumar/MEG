@@ -4,6 +4,7 @@
 pub mod agents;
 pub mod extensions;
 pub mod mcp;
+pub mod oauth;
 pub mod security;
 #[cfg(test)]
 mod tests;

@@ -45,6 +45,11 @@
   - Supports allowlisted adapters (`auto`, `debugpy`, `codelldb`, `lldb-dap`, `dlv`, and workspace `.meg/dap.json` profiles), breakpoint verification, stack traces, local variable dumps, watch evaluation, `.env*` airlock, workspace confinement, ambient secret env stripping, SAL scrubbing, 2 MiB frame caps, cancellation, and kill-on-drop child cleanup.
   - **Verified Gate:** `501/501` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.
 
+- [x] **Phase 13C (`v0.5.0-dev` -- Remote MCP OAuth 2.1 + PKCE):**
+  - Added pure-Rust OAuth 2.1 + PKCE S256 module (`meg-core::services::oauth`) with zero new crate dependencies: RFC 7636 S256 challenge generation, loopback-only (`127.0.0.1`) callback listener with CSRF `state` checks and cancellation, HTTPS-only remote endpoint guard (no redirects, no embedded credentials), and split OS Credential Vault storage (`mcp_at_*` / `mcp_rt_*`).
+  - Wired automatic Bearer injection and single-retry `401` refresh-token rotation into `HttpTransport` (`services/mcp.rs`), plus `/mcp auth <server>` and `/mcp logout <server>` in `services/extensions.rs`.
+  - **Verified Gate:** `505/505` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.
+
 ## Open Milestones
-- [ ] **Phase 13C (Remote MCP OAuth 2.1 + PKCE):** Loopback OAuth 2.1 + PKCE flow stored in the native OS Credential Vault.
+
 - [ ] **Public Same-Model Benchmarks:** Run blind, reproducible live-model benchmarks (`meg` vs. Pi / OpenCode on identical models & standard API keys across Terminal-Bench 2.0 / SWE-bench Lite) and publish raw trajectories, `pass@1`, wall-clock latency, and token cost.

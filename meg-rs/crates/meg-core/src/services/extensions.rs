@@ -793,8 +793,27 @@ impl WorkspaceExtensions {
                 self.set_trust(n, cfg, false)?;
                 self.host.stop_server(n);
             }
+        } else if action == "auth" {
+            for n in &names {
+                let cfg = &configs[n];
+                let oauth_cfg = cfg.oauth.as_ref().ok_or_else(|| {
+                    anyhow!("MCP server '{n}' has no 'oauth' configuration in .meg/mcp.json")
+                })?;
+                super::oauth::authenticate_interactive(
+                    n,
+                    oauth_cfg,
+                    None,
+                    std::time::Duration::from_secs(120),
+                    cancel,
+                )?;
+            }
+        } else if action == "logout" {
+            for n in &names {
+                super::oauth::clear_tokens(n, None)?;
+                self.host.stop_server(n);
+            }
         } else {
-            bail!("Usage: /mcp [list|tools|start <server|all>|stop <server|all>|restart <server>]");
+            bail!("Usage: /mcp [list|tools|start <server|all>|stop <server|all>|restart <server>|auth <server>|logout <server>]");
         }
         Ok(json!({
             "catalog": self.catalog()?,
