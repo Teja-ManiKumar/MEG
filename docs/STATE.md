@@ -1,6 +1,6 @@
 # MEG Build State
 
-- **Version:** `0.4.0`
+- **Version:** `0.5.0`
 - **Active Architecture:** Pure-Rust Single Binary (`meg.exe` / `meg`) with `ServicePlane::native()` default (zero Bun/Node/DLL runtime dependency).
 - **Quality Gate:** `cargo clippy --locked --no-deps --workspace -- -D warnings` (0 warnings across all 4 pure-Rust crates), full Rust workspace test suite across Ubuntu, macOS, and Windows, plus Python `meg-eval` offline tests and protected-path test integrity guard.
 
@@ -34,18 +34,18 @@
   - **3-Bucket Engineered Memory & `/import`:** Added `meg-core::memory` (boot-frozen 2,000-char `RULES.md`, zero-token lazy path-scoped `.meg/rules/*.md`, overwrite-in-place `facts.json`, searchable append-only `log.jsonl`) plus read-only `/import` across `.claude`, `.codex`, `.cursor`, `.agents`, `.pi`, `.opencode`, and `.gemini`.
   - **Verified Gate:** `492/492` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.
 
-- [x] **Phase 13A (`v0.5.0-dev` -- Tree-sitter AST Intelligence & Syntax Diagnostics):**
+- [x] **Phase 13A (`v0.5.0` -- Tree-sitter AST Intelligence & Syntax Diagnostics):**
   - Added compiled-in Tree-sitter module (`meg-tools::ast`) covering Rust, Python, JavaScript, TypeScript/TSX, Go, and C with Ring-0 `open_confined_readonly`, `.env*` airlock, Windows reparse/junction guards (`0x400`), 512 KiB / 4,000-visit caps, cancellation, and SAL secret scrubbing.
   - Upgraded `meg-core::indexer` (`walk`, PageRank `build_repo_map`, `find_downstream_callers`) to extract AST symbol definitions and scrub signatures, plus enforced `.env*` airlock in workspace walks.
   - Wired sub-millisecond write-through AST syntax delta warnings into `edit_file` (`str_replace` + `apply_hashline_patch`) and `write_file`, and gated `ast_symbol` behind `MEG_AST_TOOL=1` to keep the default tool schema menu at zero token tax.
   - **Verified Gate:** `497/497` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.
 
-- [x] **Phase 13B (`v0.5.0-dev` -- Native DAP Debugger):**
+- [x] **Phase 13B (`v0.5.0` -- Native DAP Debugger):**
   - Added pure-Rust stdio Debug Adapter Protocol client (`meg-tools::dap`) gated behind `MEG_DAP_TOOL=1` (zero default tool-menu token bloat, zero new crate dependencies).
   - Supports allowlisted adapters (`auto`, `debugpy`, `codelldb`, `lldb-dap`, `dlv`, and workspace `.meg/dap.json` profiles), breakpoint verification, stack traces, local variable dumps, watch evaluation, `.env*` airlock, workspace confinement, ambient secret env stripping, SAL scrubbing, 2 MiB frame caps, cancellation, and kill-on-drop child cleanup.
   - **Verified Gate:** `501/501` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.
 
-- [x] **Phase 13C (`v0.5.0-dev` -- Remote MCP OAuth 2.1 + PKCE):**
+- [x] **Phase 13C (`v0.5.0` -- Remote MCP OAuth 2.1 + PKCE):**
   - Added pure-Rust OAuth 2.1 + PKCE S256 module (`meg-core::services::oauth`) with zero new crate dependencies: RFC 7636 S256 challenge generation, loopback-only (`127.0.0.1`) callback listener with CSRF `state` checks and cancellation, HTTPS-only remote endpoint guard (no redirects, no embedded credentials), and split OS Credential Vault storage (`mcp_at_*` / `mcp_rt_*`).
   - Wired automatic Bearer injection and single-retry `401` refresh-token rotation into `HttpTransport` (`services/mcp.rs`), plus `/mcp auth <server>` and `/mcp logout <server>` in `services/extensions.rs`.
   - **Verified Gate:** `505/505` Rust workspace tests, `0` warnings on `cargo clippy --locked --no-deps --workspace -- -D warnings`, and `16/16` `pytest meg-eval` offline checks.

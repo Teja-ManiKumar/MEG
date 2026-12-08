@@ -2,7 +2,7 @@
 
 This roadmap is synchronized with [docs/STATE.md](STATE.md) and reflects only verified shipping code and active engineering milestones.
 
-## Completed (`v0.1.0` -> `v0.4.0`)
+## Completed (`v0.1.0` -> `v0.5.0`)
 
 - [x] **Phases 1-4:** Audit defect remediation (`A01`-`G08` core fixes), monolith splits (`meg-cli`, `meg-tui`, `meg-core`), pure-Rust single binary (`NativeServices`, zero Bun required), full-range hashline integrity, `.gitignore`-aware grep, nested `AGENTS.md`/`CLAUDE.md`, structured `/compact`, remote HTTPS guard, stateful `meg ui-bridge`, 3-OS CI, and checksummed releases.
 - [x] **Phases 5-8:** Live stdio LSP write-through diagnostics, SSRF-guarded `web_fetch`, `.meg/permissions.json` (`deny` > `allow` > `ask`), cross-provider role routing, diff-aware cold L3 review, live MCP hash-pinning & deferred catalogs, Delegent local-SLM routing, and deterministic `.meg/state.json` exit codes (`0/2/3/4`).
@@ -13,7 +13,7 @@ This roadmap is synchronized with [docs/STATE.md](STATE.md) and reflects only ve
 
 - [x] **Phase 12 (`v0.4.0`):** Zero-bloat casual chat fast-path + TUI scrolling, byte-stable KV prefix lock, `.meg/hooks.json` mechanical lifecycle hooks (`PreToolUse`/`PostToolUse`/`Stop`), autonomous verified `/goal` supervisor loop (`Check:` + 3-verdict cold judge + stall/rejection caps), 3-bucket engineered memory (`RULES.md`, lazy `.meg/rules/*.md`, `facts.json`, `log.jsonl`), and non-destructive `/import`.
 
-## Active (`v0.5.0` -- Structural Code Intelligence & Ecosystem)
+### Phase 13 (`v0.5.0` -- Structural Code Intelligence & Ecosystem)
 
 - [x] **Phase 13A (Tree-sitter AST Intelligence & Syntax Diagnostics):** Compiled-in Tree-sitter grammars (`meg-tools::ast`) for Rust, Python, JS, TS/TSX, Go, and C with Ring-0 confinement, `.env` airlock, Windows junction guards, and SAL secret scrubbing; AST-backed `indexer.rs` (`workspace_map`, PageRank `repo_map`, downstream callers); write-through syntax delta warnings in `edit_file`/`write_file`; and opt-in `ast_symbol` (`MEG_AST_TOOL=1`) preserving the locked default tool menu.
 - [x] **Phase 13B (Native DAP Debugger):** Opt-in `debug_inspect` (`MEG_DAP_TOOL=1`) pure-Rust stdio DAP client (`meg-tools::dap`) supporting `debugpy`, `codelldb`, `lldb-dap`, `dlv`, and `.meg/dap.json` overrides with workspace confinement, `.env*` airlock, secret env stripping, SAL scrubbing, 2 MiB frame caps, and kill-on-drop cleanup.
