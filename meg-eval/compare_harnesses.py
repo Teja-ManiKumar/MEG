@@ -749,7 +749,7 @@ def main() -> int:
         except Exception:
             versions[h] = "unknown"
     try:
-        git_sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5).stdout.strip()
+        git_sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(Path(__file__).resolve().parent), capture_output=True, text=True, timeout=5).stdout.strip()
     except Exception:
         git_sha = "unknown"
 

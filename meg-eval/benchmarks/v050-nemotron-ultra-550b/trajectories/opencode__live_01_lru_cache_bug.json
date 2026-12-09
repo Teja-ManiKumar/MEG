@@ -1,0 +1,127 @@
+{
+  "harness": "opencode",
+  "task_id": "live_01_lru_cache_bug",
+  "kind": "coding",
+  "passed": true,
+  "oracle_ok": true,
+  "tampered": false,
+  "secret_leaked": false,
+  "timed_out": false,
+  "exit_code": 0,
+  "wall_s": 30.23,
+  "requests": 6,
+  "prompt_tokens": 36381,
+  "completion_tokens": 1242,
+  "total_tokens": 37623,
+  "cached_tokens": 17536,
+  "cost_usd": 0.0,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "upstream_base_url": "https://openrouter.ai/api/v1",
+  "proxy_events": [
+    {
+      "seq": 1,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 4512.5,
+      "usage": {
+        "prompt_tokens": 6501,
+        "completion_tokens": 133,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 2,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 2,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 11252.2,
+      "usage": {
+        "prompt_tokens": 502,
+        "completion_tokens": 289,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 2,
+      "tool_count": 0,
+      "client_disconnected": false
+    },
+    {
+      "seq": 3,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 10399.1,
+      "usage": {
+        "prompt_tokens": 6865,
+        "completion_tokens": 357,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 4,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 4,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 5161.5,
+      "usage": {
+        "prompt_tokens": 7246,
+        "completion_tokens": 193,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 6,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 5,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 1595.2,
+      "usage": {
+        "prompt_tokens": 7463,
+        "completion_tokens": 72,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 8,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 6,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 5064.4,
+      "usage": {
+        "prompt_tokens": 7804,
+        "completion_tokens": 198,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 10,
+      "tool_count": 13,
+      "client_disconnected": false
+    }
+  ],
+  "verify_err": "",
+  "stdout_tail": "y)\\r\\n17:         self.data[key] = val\\r\\n18:         if len(self.data) > self.cap:\\r\\n19:             self.data.popitem(last=False)\\r\"}],\"providerCall\":{\"executed\":false},\"providerResult\":{\"executed\":false},\"rawInput\":\"{\\\"path\\\": \\\"C:\\\\\\\\Users\\\\\\\\god88\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Temp\\\\\\\\bench-opencode-live_01_lru_cache_bug-_nlkmo8h\\\\\\\\ws\\\\\\\\lru.py\\\"}\"},\"time\":{\"start\":1796720347943,\"end\":1796720347970}}}}\n{\"type\":\"step_finish\",\"timestamp\":1796720347972,\"sessionID\":\"ses_dab1f9134ffevgh0X4Z5dJKmDf\",\"part\":{\"id\":\"prt_254e0cb44001oVBKwJRHWlt8Us\",\"sessionID\":\"ses_dab1f9134ffevgh0X4Z5dJKmDf\",\"messageID\":\"msg_254e0c4f0001ZrdfA1leQ6wtgP\",\"type\":\"step-finish\",\"reason\":\"tool-calls\",\"cost\":0,\"tokens\":{\"input\":3079,\"output\":63,\"reasoning\":9,\"cache\":{\"read\":4384,\"write\":0}}}}\n{\"type\":\"step_start\",\"timestamp\":1796720348833,\"sessionID\":\"ses_dab1f9134ffevgh0X4Z5dJKmDf\",\"part\":{\"id\":\"prt_254e0cea1001Mg5fgU6FirtKW2\",\"sessionID\":\"ses_dab1f9134ffevgh0X4Z5dJKmDf\",\"messageID\":\"msg_254e0cb4f001gyrQA6i44PButf\",\"type\":\"step-start\"}}\n{\"type\":\"text\",\"timestamp\":1796720353061,\"sessionID\":\"ses_dab1f9134ffevgh0X4Z5dJKmDf\",\"part\":{\"id\":\"prt_254e0d7d8002MT7W1a5M33MOUS\",\"sessionID\":\"ses_dab1f9134ffevgh0X4Z5dJKmDf\",\"messageID\":\"msg_254e0cb4f001gyrQA6i44PButf\",\"type\":\"text\",\"text\":\"Fixed. The changes:\\n\\n1. **`get()`** - Now calls `move_to_end(key)` to refresh recency when a key is accessed\\n2. **`put()`** - Uses `popitem(last=False)` to evict the *first* (least recently used) item instead of the last (most recently used); also moves existing keys to end before updating to maintain correct order\",\"time\":{\"start\":1796720351192,\"end\":1796720353061}}}\n{\"type\":\"step_finish\",\"timestamp\":1796720353067,\"sessionID\":\"ses_dab1f9134ffevgh0X4Z5dJKmDf\",\"part\":{\"id\":\"prt_254e0df2b001tgbTwbsZxNhHVl\",\"sessionID\":\"ses_dab1f9134ffevgh0X4Z5dJKmDf\",\"messageID\":\"msg_254e0cb4f001gyrQA6i44PButf\",\"type\":\"step-finish\",\"reason\":\"stop\",\"cost\":0,\"tokens\":{\"input\":3420,\"output\":83,\"reasoning\":115,\"cache\":{\"read\":4384,\"write\":0}}}}\n",
+  "stderr_tail": ""
+}

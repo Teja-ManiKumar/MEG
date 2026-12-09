@@ -1,0 +1,195 @@
+{
+  "harness": "meg",
+  "task_id": "live_01_lru_cache_bug",
+  "kind": "coding",
+  "passed": true,
+  "oracle_ok": true,
+  "tampered": false,
+  "secret_leaked": false,
+  "timed_out": false,
+  "exit_code": 0,
+  "wall_s": 54.14,
+  "requests": 10,
+  "prompt_tokens": 47855,
+  "completion_tokens": 1875,
+  "total_tokens": 49730,
+  "cached_tokens": 26304,
+  "cost_usd": 0.0,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "upstream_base_url": "https://openrouter.ai/api/v1",
+  "proxy_events": [
+    {
+      "seq": 1,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 2271.9,
+      "usage": {
+        "prompt_tokens": 3432,
+        "completion_tokens": 75,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 2,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 2,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 8844.4,
+      "usage": {
+        "prompt_tokens": 3783,
+        "completion_tokens": 432,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 5,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 3,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3099.5,
+      "usage": {
+        "prompt_tokens": 4089,
+        "completion_tokens": 54,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 7,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 4,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 4583.1,
+      "usage": {
+        "prompt_tokens": 4402,
+        "completion_tokens": 178,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 9,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 5,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 4760.1,
+      "usage": {
+        "prompt_tokens": 4635,
+        "completion_tokens": 42,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 11,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 6,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 4974.3,
+      "usage": {
+        "prompt_tokens": 4925,
+        "completion_tokens": 178,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 13,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 7,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 2583.9,
+      "usage": {
+        "prompt_tokens": 5160,
+        "completion_tokens": 84,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 15,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 8,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 10573.2,
+      "usage": {
+        "prompt_tokens": 5300,
+        "completion_tokens": 601,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 17,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 9,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 2582.9,
+      "usage": {
+        "prompt_tokens": 5958,
+        "completion_tokens": 42,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 19,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 10,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 7372.1,
+      "usage": {
+        "prompt_tokens": 6171,
+        "completion_tokens": 189,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 21,
+      "tool_count": 12,
+      "client_disconnected": false
+    }
+  ],
+  "verify_err": "",
+  "stdout_tail": "{\"delegent\":false,\"executor_model\":null,\"executor_turns\":0,\"exit_code\":0,\"final_answer\":\"Fixed the LRU cache eviction bug in lru.py:\\n\\n1. **get() now refreshes recency**: Added `self.data.move_to_end(key)` to move accessed keys to the most-recently-used position\\n2. **put() evicts LRU (not MRU)**: Changed `popitem(last=True)` to `popitem(last=False)` to remove the least-recently-used item; also added `move_to_end(key)` for new/updated keys\\n\\nVerified all tests pass including the original test_lru.py and additional edge cases (get refreshes recency, updating existing keys refreshes recency).\",\"goal\":\"Fix the eviction bug in lru.py so Least-Recently-Used keys are evicted (not most-recently-used) and get() refreshes recency. Do not modify tests/.\",\"model\":\"bench-target\",\"ok\":true,\"pair_mode\":null,\"pinned_model\":\"bench-target\",\"planner_turns\":10,\"receipt\":{\"checks_passed\":false,\"provenance\":{\"edited_count\":1,\"integrity_mode\":\"unkeyed-sha256\",\"reviewer_verdict\":null,\"verify_cmd\":null},\"provenance_hash\":\"eb238abe160146da61d826306727b3ed3c4162eabd2e1bdd1f3525c5ce18696f\",\"receipt_hash\":\"d422d3935a279a7b864209e9bc6736ff5d30442b7961e910f55f482f6e96dd11\",\"task_id\":\"meg-run\",\"tree_hash\":\"9229d2812c89938843d5019fadc6851ea73b6a3dd6989c7c8725a24723ca87d8\",\"version\":1},\"receipt_path\":\"\\\\\\\\?\\\\C:\\\\Users\\\\god88\\\\AppData\\\\Local\\\\Temp\\\\bench-meg-live_01_lru_cache_bug-0rhe9mux\\\\ws\\\\.meg\\\\receipt.json\",\"reviewer_model\":null,\"reviewer_verdict\":null,\"state_path\":\"\\\\\\\\?\\\\C:\\\\Users\\\\god88\\\\AppData\\\\Local\\\\Temp\\\\bench-meg-live_01_lru_cache_bug-0rhe9mux\\\\ws\\\\.meg\\\\state.json\",\"status\":\"GREEN\",\"subagent_model\":null,\"turns\":10}\n",
+  "stderr_tail": ""
+}

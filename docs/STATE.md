@@ -52,4 +52,5 @@
 
 ## Open Milestones
 
-- [ ] **Public Same-Model Benchmarks:** Run blind, reproducible live-model benchmarks (`meg` vs. Pi / OpenCode on identical models & standard API keys across Terminal-Bench 2.0 / SWE-bench Lite) and publish raw trajectories, `pass@1`, wall-clock latency, and token cost.
+- [x] **Public Same-Model Benchmarks (5-Task Blind Live Suite -- `v0.5.0`):** Published blind head-to-head (`meg-eval/compare_harnesses.py`, shared SSE metering proxy, 15 raw trajectories in `meg-eval/benchmarks/v050-nemotron-ultra-550b/`) comparing `meg v0.5.0`, `omp 18.2.11`, and `opencode 2.2.7` on `nvidia/nemotron-3-ultra-550b-a55b:free`: `5/5 (100%)` `pass@1` and `0` leaks across all three; total tokens `130,864` (`meg`, 21.0% cache hit, `34.2s` med wall) vs. `184,854` (`opencode`, 48.9% cache hit, `30.2s` med wall) vs. `641,052` (`omp`, 82.6% cache hit, `23.6s` med wall).
+- [ ] **Scale-Up Cross-Harness Benchmarks (Terminal-Bench 2.0 / SWE-bench Lite):** Extend the same blind comparator to larger multi-task public suites and improve `meg` prompt-prefix caching.

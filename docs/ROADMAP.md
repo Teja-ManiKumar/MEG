@@ -21,4 +21,5 @@ This roadmap is synchronized with [docs/STATE.md](STATE.md) and reflects only ve
 
 ## Open Verification Milestone
 
-- [ ] **Public Same-Model Benchmarks:** Blind same-model benchmark against Pi and OpenCode with published raw trajectories, `pass@1`, wall-clock latency, and token cost.
+- [x] **Public Same-Model Benchmarks (5-Task Blind Live Suite):** Published blind same-model head-to-head (`meg v0.5.0` vs. `omp 18.2.11` vs. `opencode 2.2.7` on `nvidia/nemotron-3-ultra-550b-a55b:free`, shared SSE metering proxy, 15 raw trajectories in `meg-eval/benchmarks/v050-nemotron-ultra-550b/`): all three hit **5/5 (100%)** `pass@1` with `0` leaks; `meg` used **130,864** total tokens (**4.9x fewer** than `omp`'s `641,052` and **29.2% fewer** than `opencode`'s `184,854`) at `34.2s` median wall vs. `23.6s` (`omp`) and `30.2s` (`opencode`).
+- [ ] **Scale-Up Same-Model Benchmarks (Optional):** Expand multi-harness head-to-head runs to full Terminal-Bench 2.0 / SWE-bench Lite suites and improve `meg` prompt-prefix cache hit rate (`21.0%` vs. `48.9%` `opencode` / `82.6%` `omp`).
