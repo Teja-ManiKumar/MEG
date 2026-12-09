@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
 # MEG Pure-Rust Single-Binary Installer (Linux x64 / macOS ARM64)
-# Usage: curl -fsSL https://raw.githubusercontent.com/god88844-hub/MEG/main/scripts/install.sh | sh
+# Usage: curl -fsSL https://raw.githubusercontent.com/Teja-ManiKumar/MEG/main/scripts/install.sh | sh
 set -eu
 
-REPO="god88844-hub/MEG"
+REPO="Teja-ManiKumar/MEG"
 OS="$(uname -s)"
 ARCH="$(uname -m)"
 

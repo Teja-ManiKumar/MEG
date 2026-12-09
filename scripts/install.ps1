@@ -1,7 +1,7 @@
 # MEG Pure-Rust Single-Binary Installer (Windows x64)
-# Usage: irm https://raw.githubusercontent.com/god88844-hub/MEG/main/scripts/install.ps1 | iex
+# Usage: irm https://raw.githubusercontent.com/Teja-ManiKumar/MEG/main/scripts/install.ps1 | iex
 $ErrorActionPreference = "Stop"
-$repo = "god88844-hub/MEG"
+$repo = "Teja-ManiKumar/MEG"
 $asset = "meg-x86_64-pc-windows-gnu.exe"
 $installDir = Join-Path $env:USERPROFILE ".local\bin"
 New-Item -ItemType Directory -Path $installDir -Force | Out-Null
