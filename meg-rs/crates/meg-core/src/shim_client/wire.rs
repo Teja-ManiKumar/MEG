@@ -97,6 +97,61 @@ pub(super) fn build_openai_messages(messages: &[crate::ChatMessage], use_native_
 }
 
 
+fn merge_consecutive_anthropic_messages(messages: Vec<Value>) -> Vec<Value> {
+    let mut merged: Vec<Value> = Vec::with_capacity(messages.len());
+    for msg in messages {
+        let same_role = merged
+            .last()
+            .and_then(|prev| prev.get("role").and_then(Value::as_str))
+            .zip(msg.get("role").and_then(Value::as_str))
+            .is_some_and(|(a, b)| a == b);
+        if same_role {
+            if let Some(prev) = merged.last_mut() {
+                let mut prev_blocks = match prev.get_mut("content").map(Value::take) {
+                    Some(Value::Array(arr)) => arr,
+                    Some(Value::String(s)) => vec![json!({ "type": "text", "text": s })],
+                    Some(other) => vec![other],
+                    None => Vec::new(),
+                };
+                match msg.get("content").cloned() {
+                    Some(Value::Array(arr)) => prev_blocks.extend(arr),
+                    Some(Value::String(s)) => prev_blocks.push(json!({ "type": "text", "text": s })),
+                    Some(other) => prev_blocks.push(other),
+                    None => {}
+                }
+                prev["content"] = Value::Array(prev_blocks);
+                continue;
+            }
+        }
+        merged.push(msg);
+    }
+    merged
+}
+
+fn merge_consecutive_gemini_contents(contents: Vec<Value>) -> Vec<Value> {
+    let mut merged: Vec<Value> = Vec::with_capacity(contents.len());
+    for item in contents {
+        let same_role = merged
+            .last()
+            .and_then(|prev| prev.get("role").and_then(Value::as_str))
+            .zip(item.get("role").and_then(Value::as_str))
+            .is_some_and(|(a, b)| a == b);
+        if same_role {
+            if let Some(prev) = merged.last_mut() {
+                if let (Some(prev_parts), Some(next_parts)) = (
+                    prev.get_mut("parts").and_then(Value::as_array_mut),
+                    item.get("parts").and_then(Value::as_array),
+                ) {
+                    prev_parts.extend(next_parts.iter().cloned());
+                    continue;
+                }
+            }
+        }
+        merged.push(item);
+    }
+    merged
+}
+
 pub(super) fn build_anthropic_messages(messages: &[crate::ChatMessage], use_native_tools: bool) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     let mut i = 0;
@@ -170,7 +225,7 @@ pub(super) fn build_anthropic_messages(messages: &[crate::ChatMessage], use_nati
         out.push(json!({ "role": m.role, "content": m.content }));
         i += 1;
     }
-    out
+    merge_consecutive_anthropic_messages(out)
 }
 
 
@@ -355,5 +410,5 @@ pub(super) fn build_gemini_contents(
         }));
         i += 1;
     }
-    out
+    merge_consecutive_gemini_contents(out)
 }

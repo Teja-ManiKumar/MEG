@@ -140,6 +140,7 @@ pub struct ShimClient {
     pub tools: Vec<ToolSpec>,
     dynamic_tools: std::sync::Mutex<Vec<ToolSpec>>,
     pub prompt_caching: bool,
+    pub prompt_cache_key: Option<String>,
     pub max_retries: u32,
     pub base_retry_ms: u64,
     pub max_retry_delay_secs: u64,
@@ -164,20 +165,54 @@ impl ShimClient {
     pub fn new() -> Self {
         Self::with(default_base_url(), default_model())
     }
+    fn default_prompt_cache_key(base_url: &str) -> Option<String> {
+        if let Ok(raw) = std::env::var("MEG_PROMPT_CACHE_KEY") {
+            let trimmed = raw.trim();
+            if trimmed.eq_ignore_ascii_case("off") || trimmed.eq_ignore_ascii_case("0") {
+                return None;
+            }
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
+                return Some(trimmed.chars().take(64).collect());
+            }
+            if trimmed.eq_ignore_ascii_case("auto") {
+                return Some(Self::generate_session_cache_key());
+            }
+        }
+        let lower = base_url.to_ascii_lowercase();
+        if lower.contains("api.openai.com") || lower.contains("openrouter.ai") {
+            Some(Self::generate_session_cache_key())
+        } else {
+            None
+        }
+    }
+
+    fn generate_session_cache_key() -> String {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        format!("meg-{:x}-{:x}-{:x}", std::process::id(), nanos, seq)
+    }
+
     pub fn with(base_url: String, model: String) -> Self {
+        let clean_base = base_url.trim_end_matches('/').to_string();
+        let prompt_cache_key = Self::default_prompt_cache_key(&clean_base);
         Self {
             http: reqwest::Client::builder()
                 .connect_timeout(std::time::Duration::from_secs(20))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("HTTP client initialization"),
-            base_url: base_url.trim_end_matches('/').into(),
+            base_url: clean_base,
             model,
             reasoning_effort: None,
             kind: crate::providers::ProviderKind::OpenAi,
             tools: Vec::new(),
             dynamic_tools: std::sync::Mutex::new(Vec::new()),
             prompt_caching: false,
+            prompt_cache_key,
             max_retries: 8,
             base_retry_ms: 1500,
             max_retry_delay_secs: 60,
@@ -193,6 +228,9 @@ impl ShimClient {
         let mut client = Self::with(profile.base_url.clone(), profile.default_model.clone());
         client.kind = profile.kind;
         client.prompt_caching = profile.kind == crate::providers::ProviderKind::Anthropic;
+        if profile.kind == crate::providers::ProviderKind::OpenAiResponses && client.prompt_cache_key.is_none() {
+            client.prompt_cache_key = Some(Self::generate_session_cache_key());
+        }
         client.api_key = crate::providers::api_key(profile)?;
         Ok(client)
     }
@@ -347,6 +385,11 @@ impl ShimClient {
             if !system_text.is_empty() {
                 body["instructions"] = Value::String(system_text);
             }
+            if let Some(ref cache_key) = self.prompt_cache_key {
+                if !cache_key.is_empty() {
+                    body["prompt_cache_key"] = Value::String(cache_key.clone());
+                }
+            }
             if use_native_tools && !self.tools.is_empty() {
                 let active_tools = self.effective_tools();
                 let tools_json: Vec<Value> = active_tools
@@ -499,6 +542,11 @@ impl ShimClient {
                 "stream": true,
                 "stream_options": { "include_usage": true }
             });
+            if let Some(ref cache_key) = self.prompt_cache_key {
+                if !cache_key.is_empty() {
+                    body["prompt_cache_key"] = Value::String(cache_key.clone());
+                }
+            }
             if use_native_tools && !self.tools.is_empty() {
                 let active_tools = self.effective_tools();
                 let tools_json: Vec<Value> = active_tools

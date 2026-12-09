@@ -1263,12 +1263,23 @@ pub fn compact_transcript(
         dropped_prior += 1;
     }
     if dropped_prior > 0 {
-        if let Some(goal_msg) = messages.get_mut(goal_msg_idx) {
-            if !goal_msg.content.contains("[Prior history compacted:") {
-                goal_msg.content.push_str(&format!(
-                    "\n\n[Prior history compacted: {dropped_prior} earlier message(s) omitted to stay within context budget.]"
-                ));
-            }
+        let banner = format!(
+            "[Prior history compacted: {dropped_prior} earlier message(s) omitted to stay within context budget.]"
+        );
+        if messages
+            .get(1)
+            .is_some_and(|m| m.role == "user" && m.content.starts_with("[Prior history compacted:"))
+        {
+            messages[1].content = banner;
+        } else {
+            messages.insert(
+                goal_msg_idx.min(messages.len()),
+                ChatMessage {
+                    role: "user".into(),
+                    content: banner,
+                },
+            );
+            goal_msg_idx += 1;
         }
     }
     if total_len(messages) <= max_chars || messages.len() <= goal_msg_idx + 3 {
@@ -1358,21 +1369,27 @@ pub fn compact_transcript(
         let carry_forward =
             extract_compaction_carry_forward(&groups[..first_kept_group], digest_cap);
         let mut rebuilt = head;
-        if let Some(goal_msg) = rebuilt.get_mut(goal_msg_idx) {
-            if !goal_msg.content.contains("[Context compacted:") {
-                if carry_forward.is_empty() {
-                    goal_msg.content.push_str(&format!(
-                        "\n\n[Context compacted: {dropped_groups} earlier turn(s) omitted to stay within context budget.]"
-                    ));
-                } else {
-                    goal_msg.content.push_str(&format!(
-                        "\n\n[Context compacted: {dropped_groups} earlier turn(s) omitted to stay within context budget.\n{carry_forward}]"
-                    ));
-                }
-            }
-        }
+        let banner = if carry_forward.is_empty() {
+            format!(
+                "[Context compacted: {dropped_groups} earlier turn(s) omitted to stay within context budget.]"
+            )
+        } else {
+            format!(
+                "[Context compacted: {dropped_groups} earlier turn(s) omitted to stay within context budget.\n{carry_forward}]"
+            )
+        };
+        // Keep messages[..=goal_msg_idx] byte-immutable so KV prompt caches stay warm across compactions.
+        rebuilt.push(ChatMessage {
+            role: "user".into(),
+            content: banner,
+        });
         for group in groups.into_iter().skip(first_kept_group) {
-            rebuilt.extend(group);
+            let is_stale_banner = group.len() == 1
+                && group[0].role == "user"
+                && group[0].content.starts_with("[Context compacted:");
+            if !is_stale_banner {
+                rebuilt.extend(group);
+            }
         }
         rebuilt.extend(tail);
         *messages = rebuilt;
@@ -2169,7 +2186,8 @@ mod tests {
         let dropped = compact_transcript(&mut msgs, 1, 2_500);
         assert!(dropped > 0);
         assert_eq!(msgs[0].role, "system");
-        assert!(msgs[1].content.contains("Context compacted"));
+        assert_eq!(msgs[1].content, "GOAL: test");
+        assert!(msgs[2].content.contains("Context compacted"));
         // Verify no orphaned `tool` message exists without a preceding `assistant_tool_calls`.
         for idx in 1..msgs.len() {
             if msgs[idx].role == crate::shim_client::ROLE_TOOL_RESULT {
@@ -2333,7 +2351,40 @@ mod production_loop_regressions {
         }
         let dropped = compact_transcript(&mut msgs, 1, 2_200);
         assert!(dropped > 0);
-        assert!(msgs[1].content.contains("src/auth/login.rs"), "{}", msgs[1].content);
-        assert!(msgs[1].content.contains("error[E0308]"), "{}", msgs[1].content);
+        assert_eq!(msgs[1].content, "GOAL: fix auth bug");
+        assert!(msgs[2].content.contains("src/auth/login.rs"), "{}", msgs[2].content);
+        assert!(msgs[2].content.contains("error[E0308]"), "{}", msgs[2].content);
+    }
+
+    #[test]
+    fn compact_transcript_preserves_prefix_bytes_across_repeated_compactions() {
+        use crate::{compact_transcript, ChatMessage};
+        let sys_orig = "You are MEG. Static prefix.".to_string();
+        let goal_orig = "[TURN-0 ENV]: os=windows\nGOAL: implement feature".to_string();
+        let mut msgs = vec![
+            ChatMessage { role: "system".into(), content: sys_orig.clone() },
+            ChatMessage { role: "user".into(), content: goal_orig.clone() },
+        ];
+        for round in 0..2 {
+            for i in 0..5 {
+                msgs.push(ChatMessage {
+                    role: "assistant".into(),
+                    content: format!("r{round} step {i} {}", "a".repeat(350)),
+                });
+                msgs.push(ChatMessage {
+                    role: "user".into(),
+                    content: format!("r{round} obs {i} {}", "b".repeat(350)),
+                });
+            }
+            let dropped = compact_transcript(&mut msgs, 1, 2_200);
+            assert!(dropped > 0);
+            assert_eq!(msgs[0].content, sys_orig);
+            assert_eq!(msgs[1].content, goal_orig);
+            let banner_count = msgs
+                .iter()
+                .filter(|m| m.role == "user" && m.content.starts_with("[Context compacted:"))
+                .count();
+            assert_eq!(banner_count, 1, "compaction banner should not duplicate");
+        }
     }
 }

@@ -326,5 +326,6 @@ async fn e2e_parallel_readonly_batch_truncation_and_compaction() {
     }
     let dropped = compact_transcript(&mut history, 1, 3_000);
     assert!(dropped > 0);
-    assert!(history[1].content.contains("Context compacted"));
+    assert!(!history[1].content.contains("Context compacted"), "goal prefix must stay byte-immutable");
+    assert!(history[2].content.contains("Context compacted"), "compaction banner should follow goal_msg");
 }

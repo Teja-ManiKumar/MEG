@@ -749,3 +749,52 @@ mod multimodal_tests {
     }
 }
 
+#[test]
+fn openai_and_openrouter_emit_stable_prompt_cache_key_while_local_omits_it() {
+    let openai = ShimClient::with("https://api.openai.com/v1".into(), "gpt-5".into());
+    assert!(openai.prompt_cache_key.is_some());
+    let openrouter = ShimClient::with("https://openrouter.ai/api/v1".into(), "nvidia/nemotron:free".into());
+    assert!(openrouter.prompt_cache_key.is_some());
+    let local = ShimClient::with("http://127.0.0.1:11434/v1".into(), "qwen3:8b".into());
+    assert!(local.prompt_cache_key.is_none());
+
+    let turn1 = vec![
+        crate::ChatMessage { role: "system".into(), content: "Static system prompt".into() },
+        crate::ChatMessage { role: "user".into(), content: "GOAL: fix bug".into() },
+    ];
+    let mut turn2 = turn1.clone();
+    turn2.push(crate::ChatMessage { role: "assistant".into(), content: "Checking file".into() });
+    turn2.push(crate::ChatMessage { role: "user".into(), content: "File contents...".into() });
+
+    let b1 = openrouter.build_request_body(&turn1, true);
+    let b2 = openrouter.build_request_body(&turn2, true);
+    assert_eq!(b1["prompt_cache_key"], b2["prompt_cache_key"]);
+    assert_eq!(b1["messages"][0], b2["messages"][0]);
+    assert_eq!(b1["messages"][1], b2["messages"][1]);
+    assert_eq!(b1["tools"], b2["tools"]);
+
+    let blocal = local.build_request_body(&turn1, true);
+    assert!(blocal.get("prompt_cache_key").is_none());
+}
+
+#[test]
+fn anthropic_and_gemini_merge_adjacent_user_compaction_messages() {
+    let msgs = vec![
+        crate::ChatMessage { role: "system".into(), content: "Static system".into() },
+        crate::ChatMessage { role: "user".into(), content: "GOAL: big refactor".into() },
+        crate::ChatMessage { role: "user".into(), content: "[Context compacted: 2 earlier turn(s) omitted.]".into() },
+        crate::ChatMessage { role: "assistant".into(), content: "Continuing...".into() },
+    ];
+
+    let anth = wire::build_anthropic_messages(&msgs, true);
+    assert_eq!(anth.len(), 2, "adjacent user turns must merge for Anthropic");
+    assert_eq!(anth[0]["role"], "user");
+    assert_eq!(anth[0]["content"].as_array().unwrap().len(), 2);
+    assert_eq!(anth[1]["role"], "assistant");
+
+    let gem = wire::build_gemini_contents(&msgs, true);
+    assert_eq!(gem.len(), 2, "adjacent user turns must merge for Gemini");
+    assert_eq!(gem[0]["role"], "user");
+    assert_eq!(gem[0]["parts"].as_array().unwrap().len(), 2);
+    assert_eq!(gem[1]["role"], "model");
+}
