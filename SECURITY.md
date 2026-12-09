@@ -1,6 +1,6 @@
 # Security Policy
 
-Report vulnerabilities privately through [GitHub security advisories](https://github.com/god88844-hub/MEG/security/advisories/new). Include reproduction steps and the affected commit/version. Never include real API keys in reports or public issues.
+Report vulnerabilities privately through [GitHub security advisories](https://github.com/Teja-ManiKumar/MEG/security/advisories/new). Include reproduction steps and the affected commit/version. Never include real API keys in reports or public issues.
 
 ## Verified Boundaries
 

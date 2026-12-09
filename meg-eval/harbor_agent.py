@@ -53,7 +53,7 @@ class MegAgent(BaseInstalledAgent):
             await environment.exec(
                 command=(
                     "curl -fsSL "
-                    "https://github.com/god88844-hub/MEG/releases/download/v0.3.0/meg-x86_64-unknown-linux-gnu "
+                    "https://github.com/Teja-ManiKumar/MEG/releases/download/v0.3.0/meg-x86_64-unknown-linux-gnu "
                     "-o /usr/local/bin/meg && chmod +x /usr/local/bin/meg"
                 ),
                 user="root",

@@ -1,5 +1,5 @@
 # MEG Living Master Plan (v1.2 -- Micro-Tasked for Single-Builder Agent)
-> Repository: `god88844-hub/MEG`
+> Repository: `Teja-ManiKumar/MEG`
 > Stack: `meg-rs/` (Rust Ring-0 Kernel) + `meg-plane/` (Bun/TS Control Plane) + `meg-eval/` (Python 3.11+ Offline Evals)
 > Freeze Rule: `meg-rs/crates/meg-tui/` is FROZEN until Phase 8.
 > Testing Rule: Run ONLY the Tier-1 Micro-Check per TODO (2-10s). Run Tier-2 full suite ONLY at Phase Exit.
