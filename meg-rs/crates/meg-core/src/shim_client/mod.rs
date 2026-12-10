@@ -724,8 +724,28 @@ impl ShimClient {
                 );
             }
 
+            // Fail fast on terminal daily/billing quota 429s instead of burning retry backoff.
+            let is_terminal_quota_429 = if code == 429 {
+                let snippet = bounded_body(resp, 4096)
+                    .await
+                    .ok()
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                snippet.contains("free-models-per-day")
+                    || snippet.contains("free_daily_limit")
+                    || snippet.contains("insufficient_quota")
+                    || snippet.contains("exceeded your current quota")
+                    || snippet.contains("quota exceeded")
+                    || snippet.contains("credit balance")
+                    || snippet.contains("out of credits")
+                    || snippet.contains("daily limit")
+            } else {
+                false
+            };
+
             // Transient 429 / 5xx retry with Retry-After and cap.
-            let retryable = code == 429 || matches!(code, 500 | 502 | 503 | 504);
+            let retryable = (code == 429 && !is_terminal_quota_429) || matches!(code, 500 | 502 | 503 | 504);
             if retryable && attempt < self.max_retries {
                 let delay = match retry_after {
                     Some(secs) => {
@@ -748,6 +768,10 @@ impl ShimClient {
                         .into()
                 }
                 402 => "Provider credits or quota are exhausted; check the provider account".into(),
+                429 if is_terminal_quota_429 => {
+                    "Provider credits or daily quota are exhausted; check the provider account or wait for quota reset"
+                        .into()
+                }
                 429 => retry_after
                     .map(|n| format!("Provider rate limit reached; retry after {n} seconds"))
                     .unwrap_or_else(|| {

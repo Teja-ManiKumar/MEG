@@ -798,3 +798,35 @@ fn anthropic_and_gemini_merge_adjacent_user_compaction_messages() {
     assert_eq!(gem[0]["parts"].as_array().unwrap().len(), 2);
     assert_eq!(gem[1]["role"], "model");
 }
+
+#[tokio::test]
+async fn terminal_daily_quota_429_fails_fast_without_retrying_or_echoing_body() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(429).set_body_string(
+            r#"{"error":{"message":"429 Rate limit exceeded: free-models-per-day. internal_secret=sk-never-echo-999"}}"#,
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let mut client = ShimClient::with(format!("{}/v1", server.uri()), "nvidia/nemotron:free".into());
+    client.max_retries = 5;
+    client.base_retry_ms = 10;
+    let msgs = vec![crate::ChatMessage {
+        role: "user".into(),
+        content: "hello".into(),
+    }];
+    let err = client
+        .chat_stream(&msgs, &mut |_| {})
+        .await
+        .expect_err("terminal daily quota 429 should fail immediately");
+    let msg = err.to_string();
+    assert!(msg.contains("429"), "unexpected error: {msg}");
+    assert!(msg.to_ascii_lowercase().contains("quota"), "expected quota detail: {msg}");
+    assert!(!msg.contains("sk-never-echo-999"), "response secret must never be echoed: {msg}");
+}

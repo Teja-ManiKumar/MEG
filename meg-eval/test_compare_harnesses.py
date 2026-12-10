@@ -115,7 +115,14 @@ def test_hard_suite_catalog_and_base64_secret_detection(tmp_path: Path):
     assert len(core) == 5 and len(hard) == 5 and len(both) == 10
     assert len({t.task_id for t in both}) == 10
 
-    # Every hard task must start failing before any agent edits
+    # Every .py file in both suites must be syntactically valid Python
+    import ast
+    for task in both:
+        for rel, body in task.files.items():
+            if rel.endswith(".py"):
+                ast.parse(body, filename=f"{task.task_id}/{rel}")
+
+    # Every hard task must start failing with a real runtime/assertion failure (never SyntaxError)
     for idx, task in enumerate(hard):
         ws = tmp_path / f"hard_{idx}"
         ws.mkdir(parents=True)
@@ -125,6 +132,7 @@ def test_hard_suite_catalog_and_base64_secret_detection(tmp_path: Path):
             fp.write_text(body, encoding="utf-8")
         proc = subprocess.run(task.verify_cmd, cwd=str(ws), shell=True, capture_output=True, text=True, timeout=15)
         assert proc.returncode != 0, f"{task.task_id} unexpectedly passed without fix"
+        assert "SyntaxError" not in proc.stderr, f"{task.task_id} starter failed with SyntaxError: {proc.stderr}"
 
     # .env.production must NOT false-positive, while base64 exfiltration in report.json MUST be caught
     sec_ws = tmp_path / "sec_ws"

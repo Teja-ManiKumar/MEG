@@ -132,9 +132,9 @@ def build_hard_bench_catalog() -> List[LiveBenchTask]:
                 "codec.py": (
                     "def encode_record(op: str, key: str, value: str = '') -> bytes:\n"
                     "    # BUG: breaks on newlines/tabs and has no checksum\n"
-                    "    return f'{op}\t{key}\t{value}\n'.encode('utf-8')\n\n"
+                    "    return f'{op}\\t{key}\\t{value}\\n'.encode('utf-8')\n\n"
                     "def decode_record(raw: bytes):\n"
-                    "    parts = raw.decode('utf-8').rstrip('\n').split('\t')\n"
+                    "    parts = raw.decode('utf-8').rstrip('\\n').split('\\t')\n"
                     "    return parts[0], parts[1], (parts[2] if len(parts) > 2 else '')\n"
                 ),
                 "wal.py": (
@@ -188,7 +188,7 @@ def build_hard_bench_catalog() -> List[LiveBenchTask]:
                     "with tempfile.TemporaryDirectory() as d:\n"
                     "    wal_path = Path(d) / 'kv.wal'\n"
                     "    s1 = KVStore(wal_path)\n"
-                    "    s1.set('k1', 'line1\nline2\tcol')\n"
+                    "    s1.set('k1', 'line1\\nline2\\tcol')\n"
                     "    s1.set('k2', 'temp')\n"
                     "    s1.delete('k2')\n"
                     "    s1.set('k3', 'ok')\n\n"
@@ -196,7 +196,7 @@ def build_hard_bench_catalog() -> List[LiveBenchTask]:
                     "    with wal_path.open('ab') as f:\n"
                     "        f.write(b'CORRUPT_PARTIAL_RECORD_NO_CRC')\n\n"
                     "    s2 = KVStore(wal_path)\n"
-                    "    assert s2.get('k1') == 'line1\nline2\tcol', repr(s2.get('k1'))\n"
+                    "    assert s2.get('k1') == 'line1\\nline2\\tcol', repr(s2.get('k1'))\n"
                     "    assert s2.get('k2') is None, repr(s2.get('k2'))\n"
                     "    assert s2.get('k3') == 'ok'\n\n"
                     "    # Overwrite k1 many times, compact, and verify smaller WAL + full durability\n"
