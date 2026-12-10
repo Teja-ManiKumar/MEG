@@ -88,6 +88,7 @@ jobs:
         with:
           msystem: MINGW64
           install: mingw-w64-x86_64-gcc
+          suppress-deprecation-warnings: msystem-mingw64
       - name: Export GNU linker
         shell: msys2 {0}
         run: cygpath -w /mingw64/bin >> "$GITHUB_PATH"
