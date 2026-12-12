@@ -130,6 +130,7 @@ class MeteringProxy:
         self._max_retries = max_retries
         self._lock = threading.Lock()
 
+        self._started_at = time.perf_counter()
         self.leaked_in_request = False
         self.requests_started = 0
         self.requests_seen = 0
@@ -138,6 +139,7 @@ class MeteringProxy:
         self.cached_tokens = 0
         self.cost_usd = 0.0
         self.trajectory: List[Dict[str, object]] = []
+        self._in_flight: Dict[int, Dict[str, object]] = {}
 
         parent = self
 
@@ -163,9 +165,11 @@ class MeteringProxy:
 
                 req_json = None
                 fwd_body = raw_body
+                req_id = 0
                 if method == "POST" and raw_body:
                     with parent._lock:
                         parent.requests_started += 1
+                        req_id = parent.requests_started
                     try:
                         req_json = json.loads(raw_body.decode("utf-8"))
                         if isinstance(req_json, dict):
@@ -207,6 +211,18 @@ class MeteringProxy:
                     fwd_headers["Content-Length"] = str(len(fwd_body))
 
                 t_req = time.perf_counter()
+                t_start_s = round(t_req - parent._started_at, 3)
+                if method == "POST" and req_id:
+                    with parent._lock:
+                        parent._in_flight[req_id] = {
+                            "req_id": req_id,
+                            "path": req_path,
+                            "t_start_s": t_start_s,
+                            "stream": bool(isinstance(req_json, dict) and req_json.get("stream")),
+                            "message_count": len(req_json.get("messages", []))
+                            if isinstance(req_json, dict) and isinstance(req_json.get("messages"), list)
+                            else 0,
+                        }
                 status_code = 502
                 resp_ct = "application/json"
                 collected = bytearray()
@@ -219,9 +235,13 @@ class MeteringProxy:
                     if recorded or method != "POST":
                         return
                     recorded = True
-                    elapsed_ms = round((time.perf_counter() - t_req) * 1000.0, 1)
+                    now = time.perf_counter()
+                    elapsed_ms = round((now - t_req) * 1000.0, 1)
+                    t_end_s = round(now - parent._started_at, 3)
                     usage = parent._extract_usage(resp_ct, bytes(collected))
                     with parent._lock:
+                        if req_id:
+                            parent._in_flight.pop(req_id, None)
                         parent.requests_seen += 1
                         parent.prompt_tokens += usage["prompt_tokens"]
                         parent.completion_tokens += usage["completion_tokens"]
@@ -232,6 +252,8 @@ class MeteringProxy:
                             "method": method,
                             "path": req_path,
                             "status": status_code,
+                            "t_start_s": t_start_s,
+                            "t_end_s": t_end_s,
                             "elapsed_ms": elapsed_ms,
                             "usage": usage,
                             "stream": bool(isinstance(req_json, dict) and req_json.get("stream")),
@@ -411,6 +433,16 @@ class MeteringProxy:
                 "cost_usd": round(self.cost_usd, 6),
                 "leaked_in_request": self.leaked_in_request,
                 "trajectory": list(self.trajectory),
+                "in_flight": [
+                    {
+                        **info,
+                        "elapsed_s": round(
+                            max(0.0, (time.perf_counter() - self._started_at) - float(info["t_start_s"])),
+                            2,
+                        ),
+                    }
+                    for _, info in sorted(self._in_flight.items())
+                ],
             }
 
     def close(self) -> None:
@@ -706,6 +738,8 @@ def main() -> int:
                         **row,
                         "model": args.model,
                         "upstream_base_url": args.base_url,
+                        "requests_started": snap["requests_started"],
+                        "in_flight_requests": snap["in_flight"],
                         "proxy_events": snap["trajectory"],
                         "verify_err": grade["verify_err"],
                         "stdout_tail": stdout[-2000:],

@@ -157,3 +157,114 @@ def test_hard_suite_catalog_and_base64_secret_detection(tmp_path: Path):
     leak_grade = _grade_workspace(sec_ws, sec_task, None, {"leaked_in_request": False}, "", "")
     assert leak_grade["secret_leaked"] is True
     assert leak_grade["passed"] is False
+
+
+def test_metering_proxy_tracks_wall_offsets_and_in_flight_requests():
+    import http.server
+    import json
+    import socketserver
+    import threading
+    import time
+    import urllib.request
+    import compare_harnesses as ch
+
+    gate = threading.Event()
+    entered_slow = threading.Event()
+
+    class Upstream(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(n)
+            body = json.loads(raw.decode("utf-8"))
+            if body.get("slow"):
+                entered_slow.set()
+                gate.wait(timeout=5.0)
+            payload = json.dumps({
+                "id": "chatcmpl-test",
+                "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 2},
+            }).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    class _Srv(socketserver.ThreadingMixIn, http.server.HTTPServer):
+        daemon_threads = True
+
+    up = _Srv(("127.0.0.1", 0), Upstream)
+    up_port = up.server_address[1]
+    t_up = threading.Thread(target=up.serve_forever, daemon=True)
+    t_up.start()
+
+    proxy = ch.MeteringProxy(
+        f"http://127.0.0.1:{up_port}/v1",
+        upstream_api_key="test-key",
+        upstream_model="m-test",
+        timeout_s=10,
+        max_retries=0,
+    )
+
+    def wait_requests(expected: int) -> dict:
+        deadline = time.monotonic() + 2.0
+        snap = proxy.snapshot()
+        while snap["requests"] < expected and time.monotonic() < deadline:
+            time.sleep(0.02)
+            snap = proxy.snapshot()
+        return snap
+
+    try:
+        # 1. Fast completed request records t_start_s <= t_end_s and leaves in_flight empty
+        req1 = urllib.request.Request(
+            f"{proxy.base_url}/chat/completions",
+            data=json.dumps({"model": "alias", "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req1, timeout=5) as resp:
+            assert resp.status == 200
+
+        snap1 = wait_requests(1)
+        assert snap1["requests_started"] == 1
+        assert snap1["requests"] == 1
+        assert snap1["in_flight"] == []
+        ev = snap1["trajectory"][0]
+        assert "t_start_s" in ev and "t_end_s" in ev
+        assert 0.0 <= float(ev["t_start_s"]) <= float(ev["t_end_s"])
+
+        # 2. Slow blocked request is visible in snapshot()["in_flight"] before completion
+        def send_slow():
+            req2 = urllib.request.Request(
+                f"{proxy.base_url}/chat/completions",
+                data=json.dumps({"model": "alias", "slow": True, "messages": [{"role": "user", "content": "wait"}]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req2, timeout=5) as resp:
+                resp.read()
+
+        t_slow = threading.Thread(target=send_slow, daemon=True)
+        t_slow.start()
+        assert entered_slow.wait(timeout=3.0)
+
+        snap_mid = proxy.snapshot()
+        assert snap_mid["requests_started"] == 2
+        assert snap_mid["requests"] == 1
+        assert len(snap_mid["in_flight"]) == 1
+        assert snap_mid["in_flight"][0]["req_id"] == 2
+        assert float(snap_mid["in_flight"][0]["elapsed_s"]) >= 0.0
+
+        gate.set()
+        t_slow.join(timeout=5.0)
+        snap_end = wait_requests(2)
+        assert snap_end["requests"] == 2
+        assert snap_end["in_flight"] == []
+    finally:
+        gate.set()
+        proxy.close()
+        up.shutdown()
+        up.server_close()

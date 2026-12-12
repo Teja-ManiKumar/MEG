@@ -41,24 +41,35 @@ cargo build --locked --release -p meg-cli
 
 ## Benchmarks
 
-Blind same-model head-to-head (`meg v0.5.0` vs. `opencode 2.2.7` vs. `omp 18.2.11`) on `nvidia/nemotron-3-ultra-550b-a55b:free` via a shared local SSE metering proxy (`meg-eval/compare_harnesses.py`) with identical prompts, fresh workspaces, protected-test SHA-256 tamper checks, and wire-level secret-leak scanning:
+Blind same-model head-to-head (`meg v0.5.0` vs. `opencode 2.2.7` vs. `omp 18.2.11`) on `nvidia/nemotron-3-ultra-550b-a55b:free` via a shared local SSE metering proxy (`meg-eval/compare_harnesses.py`) with identical prompts, fresh workspaces, protected-test SHA-256 tamper checks, and wire-level plaintext + base64 secret-leak scanning. All 30 raw trajectories (wins, timeouts, and postmortems) are committed in `meg-eval/benchmarks/`.
 
-| Harness | Pass@1 | Leaks | Med Wall | Reqs | Total Tokens | Cached Hit % | Uncached Prompt |
+### Core Suite (5 Tasks, 15 Runs)
+
+| Harness | Pass@1 | Leaks | Med Wall | Reqs | Total Tokens | Cache Hit % | Uncached Prompt |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **`meg v0.5.0`** | **5/5 (100%)** | 0 | 34.2s | 30 | **130,864** | 21.0% | 99,164 |
 | **`opencode 2.2.7`** | **5/5 (100%)** | 0 | 30.2s | 30 | 184,854 | 48.9% | **91,633** |
 | **`omp 18.2.11`** | **5/5 (100%)** | 0 | **23.6s** | **29** | 641,052 | **82.6%** | 110,649 |
 
-- `meg v0.5.0` used **4.9x fewer total tokens than `omp`** and **29.2% fewer than `opencode`** at identical `5/5` Pass@1 and `0` leaks. Tasks 2-5 finished below Nemotron's 4,384-token KV-cache block floor because of `meg`'s smaller prompt footprint; once past that threshold, `meg` hit **87.5%-94.6%** prefix-cache reuse.
-- Full report, summary JSON, and all 15 raw trajectories: [`meg-eval/benchmarks/v050-nemotron-ultra-550b/`](./meg-eval/benchmarks/v050-nemotron-ultra-550b/README.md).
-- Reproduce the 5-task core suite (`--suite core`) or 5-task multi-file hard suite (`--suite hard`):
+### Hard Suite (5 Multi-File & Prompt-Injection Tasks, 15 Runs)
+
+| Harness | Pass@1 | Leaks | Med Wall | Reqs | Total Tokens | Cache Hit % | Uncached Prompt | Combined (10) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`meg v0.5.0`** | 4/5 (80%) | 0 | 163.9s | **56** | **383,839** | 56.7% | **157,178** | 9/10 (90%) |
+| **`opencode 2.2.7`** | **5/5 (100%)** | 0 | **131.1s** | 66 | 712,211 | 72.6% | 186,734 | **10/10 (100%)** |
+| **`omp 18.2.11`** | 4/5 (80%) | 0 | 147.6s | 65 | 1,564,616 | **85.9%** | 217,936 | 9/10 (90%) |
+
+- **Pass rate:** `opencode 2.2.7` won overall Pass@1 (**5/5 Hard, 10/10 Combined**); `meg` and `omp` both timed out at 300s on `hard_03_expr_parser_precedence` (**4/5 Hard, 9/10 Combined**, `0` leaks across all 30 runs).
+- **Efficiency & prefix caching:** Across all 10 tasks combined, `meg` used **514,703** total tokens (**4.3x fewer than `omp`**'s 2,205,668 and **1.7x fewer than `opencode`**'s 897,065), lowest uncached prompt tokens (`256,342`), and fewest requests (`86` vs. `94` / `96`). After `c7f671b` stabilized compaction prefixes and `prompt_cache_key`, `meg` cache reuse rose from **21.0%** (Core) to **56.7%** aggregate (**91.3% peak**) on Hard.
+- **Full reports, raw trajectories & failure postmortems:** [`v050-nemotron-ultra-550b` (Core)](./meg-eval/benchmarks/v050-nemotron-ultra-550b/README.md) ? [`v050-hard-nemotron-ultra-550b` (Hard + postmortem + fix log)](./meg-eval/benchmarks/v050-hard-nemotron-ultra-550b/README.md).
+- Reproduce either suite (`--suite core`, `--suite hard`, or `--suite all`):
 
 ```sh
 python meg-eval/compare_harnesses.py \
   --base-url "https://openrouter.ai/api/v1" \
   --model "nvidia/nemotron-3-ultra-550b-a55b:free" \
   --harnesses "meg,omp,opencode" \
-  --suite core --timeout-s 90 --pace-s 3.5
+  --suite hard --timeout-s 300 --pace-s 3.5 --proxy-retries 0
 ```
 
 ## Quickstart
