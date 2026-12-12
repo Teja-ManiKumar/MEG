@@ -176,17 +176,20 @@ fn edit_file_schema() -> Value {
         "type": "object",
         "properties": {
             "path": { "type": "string", "description": "Workspace-relative path to edit." },
-            "old_string": { "type": "string", "description": "Exact existing text to replace (must be unique unless replace_all is true)." },
+            "old_string": { "type": "string", "description": "Exact existing text to replace (preferred; must be unique unless replace_all is true)." },
             "new_string": { "type": "string", "description": "Replacement text." },
             "replace_all": { "type": "boolean", "description": "Replace all occurrences instead of requiring uniqueness." },
+            "expected_file_hash": { "type": "string", "description": "8-hex file_hash from read_file(..., hashlines=true); required for multi-line hashline edits spanning 3+ lines unless range_hash or line_hashes is given." },
             "edits": {
                 "type": "array",
-                "description": "Optional hashline patch list: [{start_anchor: '42#f9a', end_anchor?, new_content}].",
+                "description": "Optional hashline patch list: [{start_anchor: '42#f9a', end_anchor?, range_hash?, line_hashes?, new_content}]. Pass expected_file_hash from read_file(..., hashlines=true) when editing 3+ line ranges.",
                 "items": {
                     "type": "object",
                     "properties": {
                         "start_anchor": { "type": "string" },
                         "end_anchor": { "type": "string" },
+                        "range_hash": { "type": "string" },
+                        "line_hashes": { "type": "array", "items": { "type": "string" } },
                         "new_content": { "type": "string" }
                     },
                     "required": ["start_anchor", "new_content"]
@@ -393,7 +396,7 @@ impl ToolRegistry {
         );
         reg.register_with_schema(
             "edit_file",
-            "Hashline patch ({path, edits}) or exact str_replace ({path, old_string, new_string, replace_all?}).",
+            "Exact str_replace ({path, old_string, new_string, replace_all?}) or hashline patch ({path, expected_file_hash?, edits}).",
             edit_file_schema(),
             {
                 let ws = workspace.to_path_buf();

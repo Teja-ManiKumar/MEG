@@ -420,14 +420,20 @@ fn fuzzy_line_replace(
         let mut out: Vec<String> = Vec::with_capacity(file_lines.len());
         let mut cursor = 0;
         let apply_count = if replace_all { indent_hits.len() } else { 1 };
+        let new_min_indent = new_lines
+            .iter()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| leading_ws(l).len())
+            .min()
+            .unwrap_or(0);
+        let strip_base = old_min_indent.min(new_min_indent);
         for (start, file_ws) in indent_hits.iter().take(apply_count) {
             out.extend(file_lines[cursor..*start].iter().map(|s| (*s).to_string()));
             for nl in &new_lines {
                 if nl.trim().is_empty() {
                     out.push(String::new());
                 } else {
-                    let strip_n = old_min_indent.min(leading_ws(nl).len());
-                    out.push(format!("{file_ws}{}", &nl[strip_n..]));
+                    out.push(format!("{file_ws}{}", &nl[strip_base..]));
                 }
             }
             cursor = *start + m;
@@ -838,4 +844,64 @@ mod tests {
         assert_eq!(std::fs::read_to_string(ws.join("range.rs")).unwrap(), "replaced\n");
         let _ = std::fs::remove_dir_all(&ws);
     }
+
+    #[test]
+    fn fuzzy_indent_replace_preserves_python_block_indentation() {
+        let ws = tmp();
+        let src = "import re\n\ndef tokenize(src):\n    pos = 0\n    return pos\n";
+        std::fs::write(ws.join("lexer.py"), src).unwrap();
+        // old_string accidentally shifted +4 spaces while new_string is already at column 0:
+        // body lines must NOT flatten to column 0.
+        let out = str_replace(
+            &ws,
+            &json!({
+                "path": "lexer.py",
+                "old_string": "    def tokenize(src):\n        pos = 0\n        return pos",
+                "new_string": "def tokenize(src):\n    pos = 1\n    return pos"
+            }),
+        )
+        .unwrap();
+        assert!(!out.contains("[ast_syntax_warning]"), "unexpected syntax warning: {out}");
+        let after = std::fs::read_to_string(ws.join("lexer.py")).unwrap();
+        assert_eq!(after, "import re\n\ndef tokenize(src):\n    pos = 1\n    return pos\n");
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn hashline_read_file_hash_roundtrips_multiline_edit() {
+        let ws = tmp();
+        let src = "line1\r\nline2\r\nline3\r\nline4\r\n";
+        std::fs::write(ws.join("demo.py"), src).unwrap();
+        let read_out = crate::fs_tools::read_file(
+            &ws,
+            &json!({"path": "demo.py", "hashlines": true}),
+        )
+        .unwrap();
+        let fh_start = read_out.find("(file_hash=").expect("file_hash header missing") + "(file_hash=".len();
+        let fh = &read_out[fh_start..fh_start + 8];
+        let mut anchors: Vec<String> = Vec::new();
+        for l in read_out.lines().skip(1) {
+            if let Some((a, _)) = l.split_once(" | ") {
+                anchors.push(a.trim().to_string());
+            }
+        }
+        assert_eq!(anchors.len(), 4);
+        let res = str_replace(
+            &ws,
+            &json!({
+                "path": "demo.py",
+                "expected_file_hash": fh,
+                "edits": [{
+                    "start_anchor": anchors[0],
+                    "end_anchor": anchors[3],
+                    "new_content": "alpha\nbeta"
+                }]
+            }),
+        )
+        .unwrap();
+        assert!(res.contains("hashline-patched"), "got: {res}");
+        assert_eq!(std::fs::read_to_string(ws.join("demo.py")).unwrap(), "alpha\r\nbeta\r\n");
+        let _ = std::fs::remove_dir_all(&ws);
+    }
 }
+

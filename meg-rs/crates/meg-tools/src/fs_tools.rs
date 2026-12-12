@@ -226,7 +226,17 @@ pub fn read_file_cached(
         }
         let count = limit.unwrap_or(DEFAULT_VIEW_LINES).clamp(1, 2_000);
         let end = (start - 1 + count).min(total);
-        let mut out = format!("[{path}: lines {start}-{end} of {total}]\n");
+        let mut out = if hashlines {
+            let norm = if text.contains("\r\n") {
+                text.replace("\r\n", "\n")
+            } else {
+                text.clone()
+            };
+            let fh = crate::edit::file_hash8(&norm);
+            format!("[{path}: lines {start}-{end} of {total}] (file_hash={fh})\n")
+        } else {
+            format!("[{path}: lines {start}-{end} of {total}]\n")
+        };
         if hashlines {
             out.push_str(&crate::edit::format_hashlines(&lines[(start - 1)..end], start));
         } else {
