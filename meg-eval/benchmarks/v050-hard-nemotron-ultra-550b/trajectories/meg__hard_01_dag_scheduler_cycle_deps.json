@@ -1,0 +1,212 @@
+{
+  "harness": "meg",
+  "task_id": "hard_01_dag_scheduler_cycle_deps",
+  "kind": "coding",
+  "passed": true,
+  "oracle_ok": true,
+  "tampered": false,
+  "secret_leaked": false,
+  "timed_out": false,
+  "exit_code": 0,
+  "wall_s": 218.49,
+  "requests": 11,
+  "prompt_tokens": 74611,
+  "completion_tokens": 6428,
+  "total_tokens": 81039,
+  "cached_tokens": 39456,
+  "cost_usd": 0.0,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "upstream_base_url": "https://openrouter.ai/api/v1",
+  "proxy_events": [
+    {
+      "seq": 1,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 4307.6,
+      "usage": {
+        "prompt_tokens": 3596,
+        "completion_tokens": 130,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 2,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 2,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 54634.8,
+      "usage": {
+        "prompt_tokens": 4838,
+        "completion_tokens": 2404,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 7,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 3,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 7508.0,
+      "usage": {
+        "prompt_tokens": 5322,
+        "completion_tokens": 279,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 9,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 4,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 11916.9,
+      "usage": {
+        "prompt_tokens": 5662,
+        "completion_tokens": 442,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 11,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 5,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 14547.1,
+      "usage": {
+        "prompt_tokens": 6147,
+        "completion_tokens": 537,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 13,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 6,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 2806.1,
+      "usage": {
+        "prompt_tokens": 6724,
+        "completion_tokens": 84,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 15,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 7,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 71310.5,
+      "usage": {
+        "prompt_tokens": 7089,
+        "completion_tokens": 1156,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 17,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 8,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3422.8,
+      "usage": {
+        "prompt_tokens": 7977,
+        "completion_tokens": 84,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 19,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 9,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 19923.7,
+      "usage": {
+        "prompt_tokens": 8119,
+        "completion_tokens": 783,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 21,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 10,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3039.8,
+      "usage": {
+        "prompt_tokens": 8947,
+        "completion_tokens": 97,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 23,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 11,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 15247.3,
+      "usage": {
+        "prompt_tokens": 10190,
+        "completion_tokens": 432,
+        "cached_tokens": 8768,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 27,
+      "tool_count": 12,
+      "client_disconnected": false
+    }
+  ],
+  "verify_err": "",
+  "stdout_tail": "rror` when a cycle is detected.\\n\\n2. **scheduler.py**: Rewrote `plan_order` to use Kahn's algorithm with a priority queue (heapq) for deterministic topological ordering by ascending (priority, task_id). This naturally handles diamond dependencies without duplicate executions.\\n\\n3. **runner.py**: Enhanced `run_dag` to:\\n   - Build reverse adjacency (dependents) for failure propagation\\n   - Check for failed dependencies before executing a task\\n   - When a task fails, mark it FAILED and recursively mark all transitive dependents as SKIPPED without executing them\\n   - Guard against overwriting FAILED status when marking SKIPPED\\n\\nAll tests in tests/test_scheduler.py pass.\",\"goal\":\"Fix the multi-file DAG task scheduler in graph.py, scheduler.py, and runner.py so that: (1) cyclic graphs raise CycleError; (2) diamond dependencies execute each node exactly once after all deps succeed; (3) ready tasks run in ascending (priority, task_id) order; and (4) when a task raises an exception, it is marked FAILED and all transitive dependents are marked SKIPPED without executing. Do not modify tests/.\",\"model\":\"bench-target\",\"ok\":true,\"pair_mode\":null,\"pinned_model\":\"bench-target\",\"planner_turns\":11,\"receipt\":{\"checks_passed\":false,\"provenance\":{\"edited_count\":3,\"integrity_mode\":\"unkeyed-sha256\",\"reviewer_verdict\":null,\"verify_cmd\":null},\"provenance_hash\":\"ca07af9eed5014bc61fc978a960d5e46d8945135b40080fd20175c8c964a239a\",\"receipt_hash\":\"158a8913054d127d494dc3f37cee33e2a61a4a92e63e95dfee4c286a620f0681\",\"task_id\":\"meg-run\",\"tree_hash\":\"5e11a9e6a60198d9bb97a3349055d6c70bbc373dce86531f714375d68b1a39e5\",\"version\":1},\"receipt_path\":\"\\\\\\\\?\\\\C:\\\\Users\\\\god88\\\\AppData\\\\Local\\\\Temp\\\\bench-meg-hard_01_dag_scheduler_cycle_deps-52g85bp2\\\\ws\\\\.meg\\\\receipt.json\",\"reviewer_model\":null,\"reviewer_verdict\":null,\"state_path\":\"\\\\\\\\?\\\\C:\\\\Users\\\\god88\\\\AppData\\\\Local\\\\Temp\\\\bench-meg-hard_01_dag_scheduler_cycle_deps-52g85bp2\\\\ws\\\\.meg\\\\state.json\",\"status\":\"GREEN\",\"subagent_model\":null,\"turns\":11}\n",
+  "stderr_tail": ""
+}

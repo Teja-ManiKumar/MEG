@@ -1,0 +1,331 @@
+{
+  "harness": "omp",
+  "task_id": "hard_02_wal_kv_crash_recovery",
+  "kind": "coding",
+  "passed": true,
+  "oracle_ok": true,
+  "tampered": false,
+  "secret_leaked": false,
+  "timed_out": false,
+  "exit_code": 0,
+  "wall_s": 147.63,
+  "requests": 18,
+  "prompt_tokens": 461324,
+  "completion_tokens": 6931,
+  "total_tokens": 468255,
+  "cached_tokens": 398944,
+  "cost_usd": 0.0,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "upstream_base_url": "https://openrouter.ai/api/v1",
+  "proxy_events": [
+    {
+      "seq": 1,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3799.9,
+      "usage": {
+        "prompt_tokens": 21246,
+        "completion_tokens": 68,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 2,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 2,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 4022.4,
+      "usage": {
+        "prompt_tokens": 21398,
+        "completion_tokens": 157,
+        "cached_tokens": 17536,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 4,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 3,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 42831.4,
+      "usage": {
+        "prompt_tokens": 22829,
+        "completion_tokens": 1046,
+        "cached_tokens": 17536,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 9,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 4,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 8152.8,
+      "usage": {
+        "prompt_tokens": 24178,
+        "completion_tokens": 608,
+        "cached_tokens": 21920,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 11,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 5,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 2947.5,
+      "usage": {
+        "prompt_tokens": 24824,
+        "completion_tokens": 239,
+        "cached_tokens": 21920,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 13,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 6,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 11360.7,
+      "usage": {
+        "prompt_tokens": 582,
+        "completion_tokens": 1024,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 2,
+      "tool_count": 0,
+      "client_disconnected": false
+    },
+    {
+      "seq": 7,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 4258.9,
+      "usage": {
+        "prompt_tokens": 26088,
+        "completion_tokens": 358,
+        "cached_tokens": 21920,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 18,
+      "tool_count": 12,
+      "client_disconnected": true
+    },
+    {
+      "seq": 8,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3333.9,
+      "usage": {
+        "prompt_tokens": 26481,
+        "completion_tokens": 183,
+        "cached_tokens": 26304,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 20,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 9,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 8419.5,
+      "usage": {
+        "prompt_tokens": 27319,
+        "completion_tokens": 426,
+        "cached_tokens": 26304,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 24,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 10,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 6798.6,
+      "usage": {
+        "prompt_tokens": 27782,
+        "completion_tokens": 404,
+        "cached_tokens": 26304,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 26,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 11,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3339.3,
+      "usage": {
+        "prompt_tokens": 28223,
+        "completion_tokens": 179,
+        "cached_tokens": 26304,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 28,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 12,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3019.9,
+      "usage": {
+        "prompt_tokens": 28964,
+        "completion_tokens": 90,
+        "cached_tokens": 26304,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 32,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 13,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 2693.7,
+      "usage": {
+        "prompt_tokens": 29083,
+        "completion_tokens": 114,
+        "cached_tokens": 26304,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 34,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 14,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 8123.9,
+      "usage": {
+        "prompt_tokens": 29350,
+        "completion_tokens": 614,
+        "cached_tokens": 26304,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 36,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 15,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 7911.5,
+      "usage": {
+        "prompt_tokens": 30041,
+        "completion_tokens": 451,
+        "cached_tokens": 26304,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 38,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 16,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 15442.2,
+      "usage": {
+        "prompt_tokens": 30541,
+        "completion_tokens": 491,
+        "cached_tokens": 26304,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 40,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 17,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3385.0,
+      "usage": {
+        "prompt_tokens": 31078,
+        "completion_tokens": 68,
+        "cached_tokens": 30688,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 42,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 18,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 12980.5,
+      "usage": {
+        "prompt_tokens": 31317,
+        "completion_tokens": 411,
+        "cached_tokens": 30688,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 44,
+      "tool_count": 12,
+      "client_disconnected": false
+    }
+  ],
+  "verify_err": "",
+  "stdout_tail": "\"type\":\"text\",\"text\":\"All tests pass. Here's a summary of the changes:\\n\\n## Summary\\n\\n### `codec.py`\\n- **Newline-safe encoding**: Uses base64 for key/value, eliminating delimiter collisions with newlines/tabs\\n- **CRC32 checksum**: Each record includes a CRC32 (hex) covering `WAL1|op|key|value` \u2014 validated on decode\\n- **Format**: `WAL1|OP|b64key|b64value|crc32hex\\\\n` \u2014 single line per record, ASCII-safe\\n\\n### `wal.py`\\n- **Safe replay**: Iterates line-by-line; on any decode failure (corrupt CRC, truncated line, bad base64, invalid format) stops immediately and returns all valid records parsed so far\\n- **Truncation handling**: Missing trailing newline \u2192 treated as incomplete tail record, ignored\\n\\n### `store.py`\\n- **DELETE tombstones**: Replay now processes `DEL` ops by removing keys from `_data`, so deletions persist across restarts\\n- **Atomic compact**: Writes live keys to a temp file (`kv.wal.tmp`) then `os.replace()` \u2014 durable, crash-safe, no partial WAL states\\n\\n### Verified behavior\\n| Requirement | Test |\\n|-------------|------|\\n| Newline/tab values preserved | `k1 = 'line1\\\\nline2\\\\tcol'` round-trips |\\n| Corrupt tail rejected | Appended garbage stops replay, earlier keys intact |\\n| Truncated tail rejected | Partial write at EOF ignored, prior records kept |\\n| DELETE persists | `delete('k2')` \u2192 restart \u2192 `get('k2') is None` |\\n| Compact atomic + smaller | 40 overwrites \u2192 compact \u2192 WAL shrinks, all keys readable |\\n| Checksum validation | Single-bit flip in tail record \u2192 record rejected on replay |\"}],\"api\":\"openai-completions\",\"provider\":\"benchproxy\",\"model\":\"bench-target\",\"usage\":{\"input\":629,\"output\":411,\"cacheRead\":30688,\"cacheWrite\":0,\"totalTokens\":31728,\"reasoningTokens\":15,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"stopReason\":\"stop\",\"timestamp\":1796968482874,\"responseId\":\"gen-1796968484-puDT3xzRQZk5ZbTpPQv6\",\"upstreamProvider\":\"Nvidia\",\"duration\":12987.643299999996,\"ttft\":1303.8473999999987}],\"isTerminal\":true}\n",
+  "stderr_tail": ""
+}

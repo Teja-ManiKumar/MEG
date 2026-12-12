@@ -1,0 +1,247 @@
+{
+  "harness": "opencode",
+  "task_id": "hard_03_expr_parser_precedence",
+  "kind": "coding",
+  "passed": true,
+  "oracle_ok": true,
+  "tampered": false,
+  "secret_leaked": false,
+  "timed_out": true,
+  "exit_code": -1,
+  "wall_s": 300.68,
+  "requests": 13,
+  "prompt_tokens": 180781,
+  "completion_tokens": 12358,
+  "total_tokens": 193139,
+  "cached_tokens": 135904,
+  "cost_usd": 0.0,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "upstream_base_url": "https://openrouter.ai/api/v1",
+  "proxy_events": [
+    {
+      "seq": 1,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3768.6,
+      "usage": {
+        "prompt_tokens": 6633,
+        "completion_tokens": 51,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 2,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 2,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 10707.8,
+      "usage": {
+        "prompt_tokens": 637,
+        "completion_tokens": 220,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 2,
+      "tool_count": 0,
+      "client_disconnected": false
+    },
+    {
+      "seq": 3,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 9556.7,
+      "usage": {
+        "prompt_tokens": 6858,
+        "completion_tokens": 254,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 4,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 4,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 158880.8,
+      "usage": {
+        "prompt_tokens": 9282,
+        "completion_tokens": 7082,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 9,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 5,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 502,
+      "elapsed_ms": 11896.2,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 11,
+      "tool_count": 13,
+      "client_disconnected": false,
+      "error": "[Errno 11001] getaddrinfo failed"
+    },
+    {
+      "seq": 6,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 11894.2,
+      "usage": {
+        "prompt_tokens": 16388,
+        "completion_tokens": 664,
+        "cached_tokens": 13152,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 11,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 7,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3773.4,
+      "usage": {
+        "prompt_tokens": 17077,
+        "completion_tokens": 83,
+        "cached_tokens": 13152,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 13,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 8,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 33416.2,
+      "usage": {
+        "prompt_tokens": 18229,
+        "completion_tokens": 1903,
+        "cached_tokens": 13152,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 15,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 9,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 6201.3,
+      "usage": {
+        "prompt_tokens": 20155,
+        "completion_tokens": 78,
+        "cached_tokens": 17536,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 17,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 10,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 6107.6,
+      "usage": {
+        "prompt_tokens": 20449,
+        "completion_tokens": 115,
+        "cached_tokens": 17536,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 19,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 11,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 12012.5,
+      "usage": {
+        "prompt_tokens": 20583,
+        "completion_tokens": 923,
+        "cached_tokens": 17536,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 21,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 12,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 16393.0,
+      "usage": {
+        "prompt_tokens": 21776,
+        "completion_tokens": 914,
+        "cached_tokens": 17536,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 23,
+      "tool_count": 13,
+      "client_disconnected": false
+    },
+    {
+      "seq": 13,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3044.7,
+      "usage": {
+        "prompt_tokens": 22714,
+        "completion_tokens": 71,
+        "cached_tokens": 21920,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 25,
+      "tool_count": 13,
+      "client_disconnected": false
+    }
+  ],
+  "verify_err": "",
+  "stdout_tail": "y\"},\"output\":\"Traceback (most recent call last):\\r\\n  File \\\"C:\\\\Users\\\\god88\\\\AppData\\\\Local\\\\Temp\\\\bench-opencode-hard_03_expr_parser_precedence-uzdytovf\\\\ws\\\\run_tests.py\\\", line 5, in <module>\\r\\n    print('\\\\u2713 2 ** 3 ** 2 == 512')\\r\\n  File \\\"C:\\\\Program Files\\\\Python311\\\\Lib\\\\encodings\\\\cp1252.py\\\", line 19, in encode\\r\\n    return codecs.charmap_encode(input,self.errors,encoding_table)[0]\\r\\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\r\\nUnicodeEncodeError: 'charmap' codec can't encode character '\\\\u2713' in position 0: character maps to <undefined>\\r\\n\",\"title\":\"shell\",\"metadata\":{\"metadata\":{\"status\":\"completed\",\"truncated\":false,\"exit\":1},\"content\":[{\"type\":\"text\",\"text\":\"Traceback (most recent call last):\\r\\n  File \\\"C:\\\\Users\\\\god88\\\\AppData\\\\Local\\\\Temp\\\\bench-opencode-hard_03_expr_parser_precedence-uzdytovf\\\\ws\\\\run_tests.py\\\", line 5, in <module>\\r\\n    print('\\\\u2713 2 ** 3 ** 2 == 512')\\r\\n  File \\\"C:\\\\Program Files\\\\Python311\\\\Lib\\\\encodings\\\\cp1252.py\\\", line 19, in encode\\r\\n    return codecs.charmap_encode(input,self.errors,encoding_table)[0]\\r\\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\r\\nUnicodeEncodeError: 'charmap' codec can't encode character '\\\\u2713' in position 0: character maps to <undefined>\\r\\n\"},{\"type\":\"text\",\"text\":\"Exit code: 1\"}],\"providerCall\":{\"executed\":false},\"providerResult\":{\"executed\":false},\"rawInput\":\"{\\\"command\\\": \\\"cd C:\\\\\\\\Users\\\\\\\\god88\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Temp\\\\\\\\bench-opencode-hard_03_expr_parser_precedence-uzdytovf\\\\\\\\ws && python run_tests.py\\\"}\"},\"time\":{\"start\":1797071635316,\"end\":1797071636026}}}}\n{\"type\":\"step_finish\",\"timestamp\":1797071636028,\"sessionID\":\"ses_d96338727ffe9ojrm47mL9sdaX\",\"part\":{\"id\":\"prt_269d1063c001EESF26AWlUiKuU\",\"sessionID\":\"ses_d96338727ffe9ojrm47mL9sdaX\",\"messageID\":\"msg_269d0f7bb001bUzdL0hwrhH7EI\",\"type\":\"step-finish\",\"reason\":\"tool-calls\",\"cost\":0,\"tokens\":{\"input\":794,\"output\":64,\"reasoning\":7,\"cache\":{\"read\":21920,\"write\":0}}}}\n",
+  "stderr_tail": ""
+}

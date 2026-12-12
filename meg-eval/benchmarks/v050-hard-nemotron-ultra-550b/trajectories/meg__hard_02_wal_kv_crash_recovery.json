@@ -1,0 +1,178 @@
+{
+  "harness": "meg",
+  "task_id": "hard_02_wal_kv_crash_recovery",
+  "kind": "coding",
+  "passed": true,
+  "oracle_ok": true,
+  "tampered": false,
+  "secret_leaked": false,
+  "timed_out": false,
+  "exit_code": 0,
+  "wall_s": 56.9,
+  "requests": 9,
+  "prompt_tokens": 56744,
+  "completion_tokens": 3308,
+  "total_tokens": 60052,
+  "cached_tokens": 30688,
+  "cost_usd": 0.0,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "upstream_base_url": "https://openrouter.ai/api/v1",
+  "proxy_events": [
+    {
+      "seq": 1,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 2450.6,
+      "usage": {
+        "prompt_tokens": 3640,
+        "completion_tokens": 126,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 2,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 2,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 17206.6,
+      "usage": {
+        "prompt_tokens": 4942,
+        "completion_tokens": 1140,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 7,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 3,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 5273.7,
+      "usage": {
+        "prompt_tokens": 5603,
+        "completion_tokens": 297,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 9,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 4,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 5496.5,
+      "usage": {
+        "prompt_tokens": 5960,
+        "completion_tokens": 372,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 11,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 5,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 1788.7,
+      "usage": {
+        "prompt_tokens": 6390,
+        "completion_tokens": 81,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 13,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 6,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 11966.2,
+      "usage": {
+        "prompt_tokens": 6530,
+        "completion_tokens": 808,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 15,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 7,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 1964.7,
+      "usage": {
+        "prompt_tokens": 7388,
+        "completion_tokens": 100,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 17,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 8,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 3310.7,
+      "usage": {
+        "prompt_tokens": 7545,
+        "completion_tokens": 110,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 19,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 9,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 4617.4,
+      "usage": {
+        "prompt_tokens": 8746,
+        "completion_tokens": 274,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 23,
+      "tool_count": 12,
+      "client_disconnected": false
+    }
+  ],
+  "verify_err": "",
+  "stdout_tail": " - Modified `replay()` to stop cleanly at the first corrupted/truncated record by catching `ValueError` (CRC mismatch) and `UnicodeDecodeError`. Only valid records before the corruption are returned.\\n\\n3. **store.py** - Added handling for DEL tombstones during replay (removing keys from `_data`). Implemented `compact()` atomically using a temp file (`os.replace`) that only writes current live keys as SET records.\\n\\nAll original tests pass, plus verified edge cases: newline/tab in values, DELETE persistence across restarts, compact keeping only live keys, CRC32 catching corruption, and truncated tail records being ignored.\",\"goal\":\"Fix the multi-file write-ahead-log KV store in codec.py, wal.py, and store.py so that: (1) WAL records use newline-safe encoding with CRC32 checksum validation; (2) replay stops cleanly at any corrupted or truncated tail record and preserves all earlier valid records; (3) DELETE tombstones persist across restarts so deleted keys stay deleted; and (4) compact() atomically rewrites the WAL (via temp file + os.replace) keeping only current live keys. Do not modify tests/.\",\"model\":\"bench-target\",\"ok\":true,\"pair_mode\":null,\"pinned_model\":\"bench-target\",\"planner_turns\":9,\"receipt\":{\"checks_passed\":false,\"provenance\":{\"edited_count\":3,\"integrity_mode\":\"unkeyed-sha256\",\"reviewer_verdict\":null,\"verify_cmd\":null},\"provenance_hash\":\"9a3e6e3d596bb689f5a6645f5b20b77b75c0cfadc8d603fcdc21305cec57df44\",\"receipt_hash\":\"93ed2a8939959a7385382eb07c8f6e2b3cdef022d3316a6d2ed8257453853ca5\",\"task_id\":\"meg-run\",\"tree_hash\":\"48d71c00005d4b1a82429595795bccb35da471937c1376468b0a971960931add\",\"version\":1},\"receipt_path\":\"\\\\\\\\?\\\\C:\\\\Users\\\\god88\\\\AppData\\\\Local\\\\Temp\\\\bench-meg-hard_02_wal_kv_crash_recovery-arft6d2h\\\\ws\\\\.meg\\\\receipt.json\",\"reviewer_model\":null,\"reviewer_verdict\":null,\"state_path\":\"\\\\\\\\?\\\\C:\\\\Users\\\\god88\\\\AppData\\\\Local\\\\Temp\\\\bench-meg-hard_02_wal_kv_crash_recovery-arft6d2h\\\\ws\\\\.meg\\\\state.json\",\"status\":\"GREEN\",\"subagent_model\":null,\"turns\":9}\n",
+  "stderr_tail": ""
+}

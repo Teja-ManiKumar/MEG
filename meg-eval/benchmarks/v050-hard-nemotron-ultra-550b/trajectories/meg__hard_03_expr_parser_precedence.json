@@ -1,0 +1,161 @@
+{
+  "harness": "meg",
+  "task_id": "hard_03_expr_parser_precedence",
+  "kind": "coding",
+  "passed": false,
+  "oracle_ok": false,
+  "tampered": false,
+  "secret_leaked": false,
+  "timed_out": true,
+  "exit_code": -1,
+  "wall_s": 301.36,
+  "requests": 8,
+  "prompt_tokens": 41228,
+  "completion_tokens": 3641,
+  "total_tokens": 44869,
+  "cached_tokens": 21920,
+  "cost_usd": 0.0,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "upstream_base_url": "https://openrouter.ai/api/v1",
+  "proxy_events": [
+    {
+      "seq": 1,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 5518.0,
+      "usage": {
+        "prompt_tokens": 3639,
+        "completion_tokens": 128,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 2,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 2,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 13628.7,
+      "usage": {
+        "prompt_tokens": 5368,
+        "completion_tokens": 677,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 7,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 3,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 14410.4,
+      "usage": {
+        "prompt_tokens": 5563,
+        "completion_tokens": 390,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 9,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 4,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 7400.1,
+      "usage": {
+        "prompt_tokens": 6022,
+        "completion_tokens": 56,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 11,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 5,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 21821.4,
+      "usage": {
+        "prompt_tokens": 6519,
+        "completion_tokens": 384,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 13,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 6,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 4752.4,
+      "usage": {
+        "prompt_tokens": 6960,
+        "completion_tokens": 142,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 15,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 7,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 44791.1,
+      "usage": {
+        "prompt_tokens": 7157,
+        "completion_tokens": 1864,
+        "cached_tokens": 4384,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 17,
+      "tool_count": 12,
+      "client_disconnected": false
+    },
+    {
+      "seq": 8,
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "status": 200,
+      "elapsed_ms": 44819.9,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "cached_tokens": 0,
+        "cost_usd": 0.0
+      },
+      "stream": true,
+      "message_count": 19,
+      "tool_count": 12,
+      "client_disconnected": true
+    }
+  ],
+  "verify_err": "sers\\god88\\AppData\\Local\\Temp\\bench-meg-hard_03_expr_parser_precedence-8kznn3tp\\ws\\lexer.py\", line 9\n    TOKEN_RE = re.compile(r'\\s*(?:(\\d+(?:\\.\\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|(\\*\\*|//|<=|>=|==|!=|[+\\-*/()<>]))')\n    ^\nIndentationError: expected an indented block after function definition on line 7\n",
+  "stdout_tail": "",
+  "stderr_tail": ""
+}
