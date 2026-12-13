@@ -295,3 +295,21 @@ def test_metering_proxy_extracts_sse_tool_names_finish_reason_and_tool_errors():
         ]
     }
     assert ch.MeteringProxy._count_trailing_tool_errors(req) == 1
+
+
+def test_resolve_meg_bin_prefers_repo_release_over_path(monkeypatch, tmp_path):
+    import os
+    import compare_harnesses as ch
+
+    fake_eval = tmp_path / "meg-eval" / "compare_harnesses.py"
+    exe_name = "meg.exe" if os.name == "nt" else "meg"
+    fake_rel = tmp_path / "meg-rs" / "target" / "release" / exe_name
+    fake_rel.parent.mkdir(parents=True, exist_ok=True)
+    fake_rel.write_bytes(b"bin")
+    fake_eval.parent.mkdir(parents=True, exist_ok=True)
+    fake_eval.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(ch, "__file__", str(fake_eval))
+    monkeypatch.setattr(ch, "_resolve_cmd", lambda _n: "/stale/path/meg")
+    assert ch._resolve_meg_bin(None) == str(fake_rel)
+    assert ch._resolve_meg_bin("/custom/meg") == "/custom/meg"

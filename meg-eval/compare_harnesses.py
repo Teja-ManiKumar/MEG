@@ -65,6 +65,17 @@ def _resolve_cmd(name: str) -> Optional[str]:
     return shutil.which(name)
 
 
+def _resolve_meg_bin(explicit: Optional[str] = None) -> Optional[str]:
+    if explicit:
+        return explicit
+    exe_name = "meg.exe" if os.name == "nt" else "meg"
+    repo_root = Path(__file__).resolve().parent.parent
+    local_release = repo_root / "meg-rs" / "target" / "release" / exe_name
+    if local_release.is_file():
+        return str(local_release)
+    return _resolve_cmd("meg")
+
+
 def _kill_process_tree(pid: int) -> None:
     if os.name == "nt":
         subprocess.run(
@@ -715,7 +726,7 @@ def main() -> int:
         tasks = all_tasks
 
     bins = {
-        "meg": args.meg_bin or _resolve_cmd("meg"),
+        "meg": _resolve_meg_bin(args.meg_bin),
         "omp": _resolve_cmd("omp"),
         "opencode": _resolve_cmd("opencode"),
     }
