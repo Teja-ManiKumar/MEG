@@ -662,9 +662,9 @@ pub(crate) fn run_windows_restricted_process(
         STARTF_USESTDHANDLES, STARTUPINFOW,
     };
 
-    let full_cmdline = if use_powershell {
-        let escaped = cmd_line.replace('"', "\\\"");
-        format!("powershell.exe -NoProfile -NonInteractive -Command \"{escaped}\"")
+    let full_cmdline = if use_powershell || cmd_line.contains('\n') || cmd_line.contains('\r') {
+        let encoded = crate::bash::encode_powershell_command(cmd_line);
+        format!("powershell.exe -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand {encoded}")
     } else {
         format!("cmd.exe /S /C \"{cmd_line}\"")
     };
@@ -1085,9 +1085,9 @@ mod win_appcontainer {
         cancel: &std::sync::atomic::AtomicBool,
         job_handle: HANDLE,
     ) -> Result<RestrictedWindowsOutput> {
-        let full_cmdline = if use_powershell {
-            let escaped = cmd_line.replace('"', "\\\"");
-            format!("powershell.exe -NoProfile -NonInteractive -Command \"{escaped}\"")
+        let full_cmdline = if use_powershell || cmd_line.contains('\n') || cmd_line.contains('\r') {
+            let encoded = crate::bash::encode_powershell_command(cmd_line);
+            format!("powershell.exe -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand {encoded}")
         } else {
             format!("cmd.exe /S /C \"{cmd_line}\"")
         };

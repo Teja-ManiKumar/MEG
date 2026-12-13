@@ -235,11 +235,21 @@ pub(crate) fn build_sandboxed_command(
     policy: &crate::sandbox::PermissionPolicy,
 ) -> Result<Command> {
     if cfg!(windows) {
-        if use_powershell {
+        let effective_ps =
+            use_powershell || cmd_line.contains('\n') || cmd_line.contains('\r');
+        if effective_ps {
             let translated = translate_posix_for_powershell51(cmd_line);
+            let encoded = encode_powershell_command(&translated);
             let mut c = Command::new("powershell.exe");
-            c.args(["-NoProfile", "-NonInteractive", "-Command", &translated])
-                .current_dir(workspace);
+            c.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-OutputFormat",
+                "Text",
+                "-EncodedCommand",
+                &encoded,
+            ])
+            .current_dir(workspace);
             return Ok(c);
         }
         #[cfg(windows)]
@@ -309,7 +319,10 @@ pub fn run_cancellable(
         .unwrap_or(60)
         .clamp(1, max_timeout_secs());
     let use_ps = args.get("shell").and_then(Value::as_str) == Some("powershell")
-        || (cfg!(windows) && cmd_line.trim_start().starts_with("export "));
+        || (cfg!(windows)
+            && (cmd_line.trim_start().starts_with("export ")
+                || cmd_line.contains('\n')
+                || cmd_line.contains('\r')));
     #[cfg(windows)]
     if policy.sandbox == crate::sandbox::SandboxMode::Strict {
         let job = ProcessJob::create(policy.sandbox)?;
@@ -457,6 +470,36 @@ mod tests {
     }
 
     #[test]
+    fn multiline_command_executes_all_lines_and_propagates_exit_code() {
+        let ws = tempdir();
+        let out = run(
+            &ws,
+            &json!({"command": "cd .\necho SECOND_LINE_RAN", "timeout_seconds": 15}),
+        )
+        .unwrap();
+        assert!(out.contains("SECOND_LINE_RAN"), "second line dropped: {out}");
+        assert!(!out.contains("#< CLIXML"), "unexpected CLIXML noise: {out}");
+
+        let err = run(
+            &ws,
+            &json!({"command": "echo LINE1\nexit 1", "timeout_seconds": 15}),
+        );
+        assert!(err.is_err(), "expected non-zero exit from line 2, got: {err:?}");
+    }
+
+    #[test]
+    fn encode_powershell_command_produces_valid_base64() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"a"), "YQ==");
+        assert_eq!(base64_encode(b"ab"), "YWI=");
+        assert_eq!(base64_encode(b"abc"), "YWJj");
+        let enc = encode_powershell_command("echo hi");
+        assert!(!enc.is_empty());
+        assert_eq!(enc.len() % 4, 0);
+        assert!(enc.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'='));
+    }
+
+    #[test]
     fn timeout_kills_and_reports() {
         let ws = tempdir();
         let script = if cfg!(windows) {
@@ -515,25 +558,78 @@ mod tests {
 /// Translate common POSIX idioms (`export K=V`, `rm -rf`, `&&`) into Windows
 /// PowerShell 5.1-safe syntax with explicit UTF-8 output encoding.
 pub fn translate_posix_for_powershell51(command: &str) -> String {
-    let mut out = command.trim().to_string();
-    if let Some(rest) = out.strip_prefix("export ") {
-        if let Some((k, v)) = rest.split_once('=') {
-            out = format!("$env:{} = {}", k.trim(), v.trim());
-        }
-    }
-    if out.contains("rm -rf ") {
-        out = out.replace("rm -rf ", "Remove-Item -Recurse -Force ");
-    }
-    // PowerShell 5.1 does not support `&&`; replace top-level ` && ` with `; if ($?) { ... }`
-    if out.contains(" && ") {
-        let parts: Vec<&str> = out.split(" && ").collect();
-        let mut chained = parts[0].to_string();
-        for p in &parts[1..] {
-            chained.push_str(&format!("; if ($?) {{ {p} }}"));
-        }
-        out = chained;
-    }
+    let translated_lines: Vec<String> = command
+        .trim()
+        .lines()
+        .map(|raw_line| {
+            let mut line = raw_line.to_string();
+            let trimmed = line.trim_start();
+            if let Some(rest) = trimmed.strip_prefix("export ") {
+                if let Some((k, v)) = rest.split_once('=') {
+                    let indent = &line[..line.len() - trimmed.len()];
+                    line = format!("{indent}$env:{} = {}", k.trim(), v.trim());
+                }
+            }
+            if line.contains("rm -rf ") {
+                line = line.replace("rm -rf ", "Remove-Item -Recurse -Force ");
+            }
+            // PowerShell 5.1 does not support `&&`; replace top-level ` && ` with `; if ($?) { ... }`
+            if line.contains(" && ") {
+                let parts: Vec<&str> = line.split(" && ").collect();
+                let mut chained = parts[0].to_string();
+                for p in &parts[1..] {
+                    chained.push_str(&format!("; if ($?) {{ {p} }}"));
+                }
+                line = chained;
+            }
+            line
+        })
+        .collect();
+    let out = translated_lines.join("\n");
     format!("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {out}")
+}
+
+fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Wrap a PowerShell script with UTF-8 output, suppressed CLIXML progress noise,
+/// and strict exit-code propagation, encoded as UTF-16LE Base64 for `-EncodedCommand`.
+pub(crate) fn encode_powershell_command(script: &str) -> String {
+    let mut wrapped = String::from("$ProgressPreference = 'SilentlyContinue'\n");
+    if !script.contains("[Console]::OutputEncoding") {
+        wrapped.push_str("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n");
+    }
+    wrapped.push_str(script);
+    wrapped.push_str(
+        "\nif ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nif (-not $?) { exit 1 }\n",
+    );
+    let utf16_bytes: Vec<u8> = wrapped
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    base64_encode(&utf16_bytes)
 }
 
 /// Cap `make -j` parallelism to `max(1, RAM_GB / 2)` so builds never OOM.
