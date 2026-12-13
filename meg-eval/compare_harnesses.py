@@ -238,7 +238,10 @@ class MeteringProxy:
                     now = time.perf_counter()
                     elapsed_ms = round((now - t_req) * 1000.0, 1)
                     t_end_s = round(now - parent._started_at, 3)
-                    usage = parent._extract_usage(resp_ct, bytes(collected))
+                    raw_resp = bytes(collected)
+                    usage = parent._extract_usage(resp_ct, raw_resp)
+                    meta = parent._extract_response_meta(resp_ct, raw_resp)
+                    prev_tool_errors = parent._count_trailing_tool_errors(req_json)
                     with parent._lock:
                         if req_id:
                             parent._in_flight.pop(req_id, None)
@@ -264,7 +267,12 @@ class MeteringProxy:
                             if isinstance(req_json, dict) and isinstance(req_json.get("tools"), list)
                             else 0,
                             "client_disconnected": disconnected,
+                            "tool_calls": meta["tool_calls"],
+                            "finish_reason": meta["finish_reason"],
+                            "prev_tool_errors": prev_tool_errors,
                         }
+                        if isinstance(req_json, dict) and req_json.get("reasoning_effort"):
+                            ev["reasoning_effort"] = str(req_json.get("reasoning_effort"))
                         if error_snippet:
                             ev["error"] = error_snippet
                         parent.trajectory.append(ev)
@@ -420,6 +428,83 @@ class MeteringProxy:
             except Exception:
                 pass
         return out
+
+    @staticmethod
+    def _extract_response_meta(content_type: str, raw: bytes) -> Dict[str, object]:
+        """Extract safe response metadata (tool function names only + finish_reason)."""
+        text = raw.decode("utf-8", errors="replace")
+        tc_by_idx: Dict[int, str] = {}
+        finish_reason = ""
+
+        def consume_obj(obj: object) -> None:
+            nonlocal finish_reason
+            if not isinstance(obj, dict):
+                return
+            choices = obj.get("choices")
+            if not isinstance(choices, list):
+                return
+            for ch in choices:
+                if not isinstance(ch, dict):
+                    continue
+                fr = ch.get("finish_reason")
+                if isinstance(fr, str) and fr:
+                    finish_reason = fr
+                delta = ch.get("delta")
+                if isinstance(delta, dict) and isinstance(delta.get("tool_calls"), list):
+                    for pos, tc in enumerate(delta["tool_calls"]):
+                        if not isinstance(tc, dict):
+                            continue
+                        idx = tc.get("index")
+                        key = int(idx) if isinstance(idx, int) else pos
+                        fn = tc.get("function")
+                        if isinstance(fn, dict) and isinstance(fn.get("name"), str) and fn["name"]:
+                            tc_by_idx[key] = tc_by_idx.get(key, "") + fn["name"]
+                msg = ch.get("message")
+                if isinstance(msg, dict) and isinstance(msg.get("tool_calls"), list):
+                    for pos, tc in enumerate(msg["tool_calls"]):
+                        if not isinstance(tc, dict):
+                            continue
+                        fn = tc.get("function")
+                        if isinstance(fn, dict) and isinstance(fn.get("name"), str) and fn["name"]:
+                            tc_by_idx[pos] = fn["name"]
+
+        if "text/event-stream" in content_type.lower() or text.lstrip().startswith("data:"):
+            for line in text.splitlines():
+                line = line.strip()
+                if not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if not payload or payload == "[DONE]":
+                    continue
+                try:
+                    consume_obj(json.loads(payload))
+                except Exception:
+                    continue
+        else:
+            try:
+                consume_obj(json.loads(text))
+            except Exception:
+                pass
+
+        return {
+            "tool_calls": [tc_by_idx[k] for k in sorted(tc_by_idx) if tc_by_idx[k]],
+            "finish_reason": finish_reason,
+        }
+
+    @staticmethod
+    def _count_trailing_tool_errors(req_json: object) -> int:
+        if not isinstance(req_json, dict) or not isinstance(req_json.get("messages"), list):
+            return 0
+        errs = 0
+        for msg in reversed(req_json["messages"]):
+            if not isinstance(msg, dict) or msg.get("role") != "tool":
+                break
+            content = msg.get("content")
+            if isinstance(content, str):
+                low = content.lstrip().lower()
+                if low.startswith(("tool error:", "error:", "failed:")):
+                    errs += 1
+        return errs
 
     def snapshot(self) -> Dict[str, object]:
         with self._lock:

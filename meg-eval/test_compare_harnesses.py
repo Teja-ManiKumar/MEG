@@ -268,3 +268,30 @@ def test_metering_proxy_tracks_wall_offsets_and_in_flight_requests():
         proxy.close()
         up.shutdown()
         up.server_close()
+
+
+def test_metering_proxy_extracts_sse_tool_names_finish_reason_and_tool_errors():
+    import json
+    import compare_harnesses as ch
+
+    chunks = [
+        {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": "read_", "arguments": ""}}]}, "finish_reason": None}]},
+        {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": "file", "arguments": '{"path":"a.py"}'}}]}, "finish_reason": None}]},
+        {"choices": [{"delta": {"tool_calls": [{"index": 1, "function": {"name": "edit_file", "arguments": "{}"}}]}, "finish_reason": None}]},
+        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+    ]
+    sse_lines = [f"data: {json.dumps(c)}" for c in chunks] + ["data: [DONE]"]
+    sse = ("\n\n".join(sse_lines) + "\n\n").encode("utf-8")
+
+    meta = ch.MeteringProxy._extract_response_meta("text/event-stream", sse)
+    assert meta["tool_calls"] == ["read_file", "edit_file"]
+    assert meta["finish_reason"] == "tool_calls"
+
+    req = {
+        "messages": [
+            {"role": "assistant", "content": ""},
+            {"role": "tool", "content": "tool error: old_string not found"},
+            {"role": "tool", "content": "edited a.py (1 replacement)"},
+        ]
+    }
+    assert ch.MeteringProxy._count_trailing_tool_errors(req) == 1
