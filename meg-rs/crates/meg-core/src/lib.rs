@@ -1510,7 +1510,9 @@ fn format_resource_meter(
         "[meter: step {step_num}/{} ({rem_steps} left) | time {elapsed_s}s/{budget_s}s ({rem_s}s left) | ctx {ctx_k:.1}k/{max_k:.0}k chars",
         config.max_steps
     );
-    let suffix = if step_num >= config.max_steps * 75 / 100
+    let suffix = if rem_steps <= 1 {
+        " | URGENT FINAL STEP: last turn before abort ? call finish NOW (do not run more bash/read/todo calls)]"
+    } else if step_num >= config.max_steps * 75 / 100
         || elapsed_s >= budget_s * 75 / 100
     {
         " | URGENT: stop exploring, write deliverables, verify, and call finish now]"

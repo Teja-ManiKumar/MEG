@@ -1241,7 +1241,7 @@ pub(crate) fn build_tool_specs_with_threshold(
     });
     specs.push(meg_core::ToolSpec {
         name: "todo".into(),
-        description: "Update the task checklist: {items: [{text, done}]}.".into(),
+        description: "Optional task checklist for large multi-phase tasks (8+ files): {items: [{text, done}]}. Skip for focused bug fixes or small repos.".into(),
         parameters: serde_json::json!({
             "type": "object",
             "properties": {

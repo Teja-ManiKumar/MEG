@@ -235,6 +235,14 @@ pub(crate) fn build_sandboxed_command(
     policy: &crate::sandbox::PermissionPolicy,
 ) -> Result<Command> {
     if cfg!(windows) {
+        if !use_powershell && uses_posix_heredoc(cmd_line) {
+            if let Some(git_bash) = find_git_bash() {
+                let normalized = normalize_windows_cd_for_git_bash(cmd_line);
+                let mut c = Command::new(git_bash);
+                c.arg("-c").arg(&normalized).current_dir(workspace);
+                return Ok(c);
+            }
+        }
         let effective_ps =
             use_powershell || cmd_line.contains('\n') || cmd_line.contains('\r');
         if effective_ps {
@@ -318,15 +326,14 @@ pub fn run_cancellable(
         .and_then(Value::as_u64)
         .unwrap_or(60)
         .clamp(1, max_timeout_secs());
-    let use_ps = args.get("shell").and_then(Value::as_str) == Some("powershell")
-        || (cfg!(windows)
-            && (cmd_line.trim_start().starts_with("export ")
-                || cmd_line.contains('\n')
-                || cmd_line.contains('\r')));
+    let explicit_ps = args.get("shell").and_then(Value::as_str) == Some("powershell");
+    let use_ps = explicit_ps
+        || (cfg!(windows) && cmd_line.trim_start().starts_with("export "));
     #[cfg(windows)]
     if policy.sandbox == crate::sandbox::SandboxMode::Strict {
         let job = ProcessJob::create(policy.sandbox)?;
-        let effective_cmd = if use_ps {
+        let strict_ps = use_ps || cmd_line.contains('\n') || cmd_line.contains('\r');
+        let effective_cmd = if strict_ps {
             translate_posix_for_powershell51(cmd_line)
         } else {
             cmd_line.to_string()
@@ -334,17 +341,18 @@ pub fn run_cancellable(
         let res = crate::sandbox::run_windows_strict_process(
             workspace,
             &effective_cmd,
-            use_ps,
+            strict_ps,
             &policy,
             timeout_secs,
             cancel,
             job.0,
         )?;
         drop(job);
-        let mut body = if res.stderr.is_empty() {
+        let clean_stderr = strip_clixml_stderr(&res.stderr);
+        let mut body = if clean_stderr.is_empty() {
             res.stdout
         } else {
-            format!("{}\n[stderr]\n{}", res.stdout, res.stderr)
+            format!("{}\n[stderr]\n{}", res.stdout, clean_stderr)
         };
         let max_out = max_output_bytes();
         if body.len() > max_out {
@@ -419,7 +427,8 @@ pub fn run_cancellable(
         Duration::from_millis(500)
     };
     let stdout = stdout.map(|c| c.finish(drain_grace)).unwrap_or_default();
-    let stderr = stderr.map(|c| c.finish(drain_grace)).unwrap_or_default();
+    let stderr_raw = stderr.map(|c| c.finish(drain_grace)).unwrap_or_default();
+    let stderr = strip_clixml_stderr(&stderr_raw);
     let mut body = if stderr.is_empty() {
         stdout
     } else {
@@ -444,7 +453,11 @@ pub fn run_cancellable(
     if !status.success() {
         bail!("exit code: {}\n{body}", status.code().unwrap_or(-1));
     }
-    Ok(format!("exit code: 0\n{body}"))
+    if body.trim().is_empty() {
+        Ok("exit code: 0 (completed cleanly with no output)".to_string())
+    } else {
+        Ok(format!("exit code: 0\n{body}"))
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -497,6 +510,34 @@ mod tests {
         assert!(!enc.is_empty());
         assert_eq!(enc.len() % 4, 0);
         assert!(enc.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'='));
+    }
+
+    #[test]
+    fn strip_clixml_extracts_plain_errors_and_drops_progress_noise() {
+        let progress_only = "#< CLIXML\n<Objs Version=\"1.1.0.1\"><Obj S=\"progress\"><AV>Preparing</AV></Obj></Objs>";
+        assert_eq!(strip_clixml_stderr(progress_only), "");
+
+        let with_err = "#< CLIXML\n<Objs><S S=\"Error\">Bad &lt;op&gt;_x000D__x000A_</S><S S=\"Error\">Line 2</S></Objs>";
+        assert_eq!(strip_clixml_stderr(with_err), "Bad <op>\nLine 2");
+
+        assert_eq!(strip_clixml_stderr("plain stderr"), "plain stderr");
+    }
+
+    #[test]
+    fn normalize_windows_cd_preserves_heredoc_body() {
+        let cmd = "cd C:\\Users\\dev\\ws\npython - << 'EOF'\nprint(r'C:\\keep\\me')\nEOF";
+        let norm = normalize_windows_cd_for_git_bash(cmd);
+        assert!(norm.starts_with("cd \"C:/Users/dev/ws\"\n"), "{norm}");
+        assert!(norm.contains("print(r'C:\\keep\\me')"), "{norm}");
+    }
+
+    #[test]
+    fn heredoc_command_runs_without_clixml_noise() {
+        let ws = tempdir();
+        let cmd = "cd .\ncat << 'EOF'\nHEREDOC_LINE_OK\nEOF";
+        let out = run(&ws, &json!({"command": cmd, "timeout_seconds": 15})).unwrap();
+        assert!(out.contains("HEREDOC_LINE_OK"), "heredoc failed: {out}");
+        assert!(!out.contains("#< CLIXML"), "CLIXML leaked: {out}");
     }
 
     #[test]
@@ -630,6 +671,117 @@ pub(crate) fn encode_powershell_command(script: &str) -> String {
         .flat_map(u16::to_le_bytes)
         .collect();
     base64_encode(&utf16_bytes)
+}
+
+fn uses_posix_heredoc(cmd: &str) -> bool {
+    (cmd.contains('\n') || cmd.contains('\r')) && cmd.contains("<<")
+}
+
+fn find_git_bash() -> Option<std::path::PathBuf> {
+    for cand in [
+        r"C:\Program Files\Git\bin\bash.exe",
+        r"C:\Program Files\Git\usr\bin\bash.exe",
+        r"C:\Program Files (x86)\Git\bin\bash.exe",
+    ] {
+        let p = std::path::PathBuf::from(cand);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn normalize_win_path_token(tok: &str) -> String {
+    let unquoted = tok.trim_matches('"').trim_matches('\'');
+    let bytes = unquoted.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+    {
+        let fwd = unquoted.replace('\\', "/");
+        format!("\"{fwd}\"")
+    } else {
+        tok.to_string()
+    }
+}
+
+/// Convert `cd C:\path\to\dir` lines outside heredoc bodies to quoted forward-slash
+/// paths so Git Bash preserves drive paths without altering heredoc contents.
+fn normalize_windows_cd_for_git_bash(cmd: &str) -> String {
+    let mut in_heredoc_end: Option<String> = None;
+    let mut out = Vec::new();
+    for raw_line in cmd.lines() {
+        if let Some(ref end_tok) = in_heredoc_end {
+            out.push(raw_line.to_string());
+            if raw_line.trim() == end_tok {
+                in_heredoc_end = None;
+            }
+            continue;
+        }
+        if let Some(idx) = raw_line.find("<<") {
+            let after = raw_line[idx + 2..].trim_start_matches('-').trim_start();
+            let tok = after
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_matches(|c| c == '\'' || c == '"')
+                .to_string();
+            if !tok.is_empty() {
+                in_heredoc_end = Some(tok);
+            }
+        }
+        let trimmed = raw_line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("cd ") {
+            let indent = &raw_line[..raw_line.len() - trimmed.len()];
+            if let Some((path_part, tail)) = rest.split_once(" && ") {
+                let norm = normalize_win_path_token(path_part.trim());
+                out.push(format!("{indent}cd {norm} && {tail}"));
+            } else if let Some((path_part, tail)) = rest.split_once(';') {
+                let norm = normalize_win_path_token(path_part.trim());
+                out.push(format!("{indent}cd {norm};{tail}"));
+            } else {
+                let norm = normalize_win_path_token(rest.trim());
+                out.push(format!("{indent}cd {norm}"));
+            }
+        } else {
+            out.push(raw_line.to_string());
+        }
+    }
+    out.join("\n")
+}
+
+/// Decode PowerShell 5.1 `#< CLIXML` stderr envelopes into plain text, suppressing
+/// progress-only XML noise.
+pub(crate) fn strip_clixml_stderr(stderr: &str) -> String {
+    let trimmed = stderr.trim_start();
+    if !trimmed.starts_with("#< CLIXML") {
+        return stderr.to_string();
+    }
+    let mut errors = Vec::new();
+    let mut rest = trimmed;
+    while let Some(start) = rest.find("<S S=\"Error\">") {
+        let after = &rest[start + "<S S=\"Error\">".len()..];
+        let Some(end) = after.find("</S>") else {
+            break;
+        };
+        let chunk = after[..end]
+            .replace("_x000D__x000A_", "\n")
+            .replace("_x000A_", "\n")
+            .replace("_x000D_", "")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&");
+        errors.push(chunk);
+        rest = &after[end + "</S>".len()..];
+    }
+    if errors.is_empty() {
+        String::new()
+    } else {
+        errors.join("").trim().to_string()
+    }
 }
 
 /// Cap `make -j` parallelism to `max(1, RAM_GB / 2)` so builds never OOM.
