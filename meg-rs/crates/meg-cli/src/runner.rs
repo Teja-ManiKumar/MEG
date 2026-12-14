@@ -773,7 +773,11 @@ pub(crate) async fn run_request_detailed(
     shim.tools = if casual_chat {
         Vec::new()
     } else {
-        build_tool_specs(&registry, request.mode, &catalog, plane.is_some())
+        let mut specs = build_tool_specs(&registry, request.mode, &catalog, plane.is_some());
+        if !interactive_chat {
+            specs.retain(|s| s.name != "todo");
+        }
+        specs
     };
     let executor_shim = if let Some(exec_model) = &extras.executor_model {
         let (mut es, exec_profile) = build_role_shim(

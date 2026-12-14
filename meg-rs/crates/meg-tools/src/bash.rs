@@ -541,6 +541,31 @@ mod tests {
     }
 
     #[test]
+    fn powershell51_translator_handles_multiline_quoted_and_chains() {
+        let cmd = "cd C:\\ws && python -c \"\nprint('a && b')\n\"\necho DONE";
+        let ps = translate_posix_for_powershell51(cmd);
+        assert!(
+            ps.contains("cd C:\\ws; if ($?) { python -c \"\nprint('a && b')\n\" }\necho DONE"),
+            "unexpected translation: {ps}"
+        );
+
+        let quoted_only = "python -c \"print('x && y')\"";
+        let ps_quoted = translate_posix_for_powershell51(quoted_only);
+        assert!(!ps_quoted.contains("if ($?)"), "split inside quotes: {ps_quoted}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn multiline_and_chain_with_quoted_newlines_executes_cleanly() {
+        let ws = tempdir();
+        let cmd = "cd . && Write-Output \"FIRST_LINE\nSECOND_LINE\"";
+        let out = run(&ws, &json!({"command": cmd, "timeout_seconds": 15})).unwrap();
+        assert!(out.contains("FIRST_LINE"), "missing first line: {out}");
+        assert!(out.contains("SECOND_LINE"), "missing second line: {out}");
+        assert!(!out.contains("Missing closing"), "brace error: {out}");
+    }
+
+    #[test]
     fn timeout_kills_and_reports() {
         let ws = tempdir();
         let script = if cfg!(windows) {
@@ -598,35 +623,102 @@ mod tests {
 
 /// Translate common POSIX idioms (`export K=V`, `rm -rf`, `&&`) into Windows
 /// PowerShell 5.1-safe syntax with explicit UTF-8 output encoding.
+fn split_top_level_statements(input: &str) -> Vec<String> {
+    let chars: Vec<(usize, char)> = input.char_indices().collect();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut i = 0usize;
+    while i < chars.len() {
+        let (idx, ch) = chars[i];
+        if in_double && (ch == '\\' || ch == '`') && i + 1 < chars.len() {
+            i += 2;
+            continue;
+        }
+        match ch {
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            '\n' if !in_single && !in_double => {
+                out.push(input[start..idx].trim_end_matches('\r').to_string());
+                start = idx + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if start <= input.len() {
+        out.push(input[start..].trim_end_matches('\r').to_string());
+    }
+    out
+}
+
+fn split_top_level_and(stmt: &str) -> Option<Vec<String>> {
+    let chars: Vec<(usize, char)> = stmt.char_indices().collect();
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut i = 0usize;
+    while i < chars.len() {
+        let (idx, ch) = chars[i];
+        if in_double && (ch == '\\' || ch == '`') && i + 1 < chars.len() {
+            i += 2;
+            continue;
+        }
+        match ch {
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            ' ' if !in_single && !in_double && stmt[idx..].starts_with(" && ") => {
+                parts.push(stmt[start..idx].to_string());
+                start = idx + 4;
+                i += 4;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if in_single || in_double {
+        return None;
+    }
+    parts.push(stmt[start..].to_string());
+    Some(parts)
+}
+
+fn translate_ps_segment(raw: &str) -> String {
+    let mut seg = raw.to_string();
+    let trimmed = seg.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("export ") {
+        if let Some((k, v)) = rest.split_once('=') {
+            let indent = &seg[..seg.len() - trimmed.len()];
+            seg = format!("{indent}$env:{} = {}", k.trim(), v.trim());
+        }
+    }
+    let trimmed = seg.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("rm -rf ") {
+        let indent = &seg[..seg.len() - trimmed.len()];
+        seg = format!("{indent}Remove-Item -Recurse -Force {rest}");
+    }
+    seg
+}
+
 pub fn translate_posix_for_powershell51(command: &str) -> String {
-    let translated_lines: Vec<String> = command
-        .trim()
-        .lines()
-        .map(|raw_line| {
-            let mut line = raw_line.to_string();
-            let trimmed = line.trim_start();
-            if let Some(rest) = trimmed.strip_prefix("export ") {
-                if let Some((k, v)) = rest.split_once('=') {
-                    let indent = &line[..line.len() - trimmed.len()];
-                    line = format!("{indent}$env:{} = {}", k.trim(), v.trim());
-                }
-            }
-            if line.contains("rm -rf ") {
-                line = line.replace("rm -rf ", "Remove-Item -Recurse -Force ");
-            }
-            // PowerShell 5.1 does not support `&&`; replace top-level ` && ` with `; if ($?) { ... }`
-            if line.contains(" && ") {
-                let parts: Vec<&str> = line.split(" && ").collect();
-                let mut chained = parts[0].to_string();
-                for p in &parts[1..] {
+    let translated_stmts: Vec<String> = split_top_level_statements(command.trim())
+        .into_iter()
+        .map(|stmt| match split_top_level_and(&stmt) {
+            Some(parts) if parts.len() > 1 => {
+                let mut iter = parts.into_iter().map(|p| translate_ps_segment(&p));
+                let mut chained = iter.next().unwrap_or_default();
+                for p in iter {
                     chained.push_str(&format!("; if ($?) {{ {p} }}"));
                 }
-                line = chained;
+                chained
             }
-            line
+            _ => translate_ps_segment(&stmt),
         })
         .collect();
-    let out = translated_lines.join("\n");
+    let out = translated_stmts.join("\n");
     format!("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {out}")
 }
 
