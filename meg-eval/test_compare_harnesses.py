@@ -313,3 +313,20 @@ def test_resolve_meg_bin_prefers_repo_release_over_path(monkeypatch, tmp_path):
     monkeypatch.setattr(ch, "_resolve_cmd", lambda _n: "/stale/path/meg")
     assert ch._resolve_meg_bin(None) == str(fake_rel)
     assert ch._resolve_meg_bin("/custom/meg") == "/custom/meg"
+
+
+def test_run_harness_meg_sets_timeout_budget_env(monkeypatch, tmp_path):
+    import compare_harnesses as ch
+
+    seen = []
+
+    def fake_run(cmd, cwd, env, timeout_s):
+        seen.append((cmd, cwd, dict(env), timeout_s))
+        return 0, "", "", False
+
+    monkeypatch.setattr(ch, "_run_with_tree_kill", fake_run)
+    ch._run_harness_meg(tmp_path, "goal", "http://127.0.0.1:9999/v1", 20, 300, "/bin/meg")
+    ch._run_harness_meg(tmp_path, "goal", "http://127.0.0.1:9999/v1", 20, 30, "/bin/meg")
+
+    assert seen[0][2]["MEG_TIMEOUT_BUDGET_SECS"] == "300"
+    assert seen[1][2]["MEG_TIMEOUT_BUDGET_SECS"] == "60"

@@ -508,6 +508,22 @@ impl LoopEngine for ShimEngine {
         self.emit(RunnerMsg::Online(result.is_ok()));
         result
     }
+    async fn generate_final_only(&self, transcript: &[ChatMessage]) -> Result<String> {
+        let _g_primary = self.shim.enter_finish_only();
+        let _g_exec = self
+            .executor_shim
+            .as_ref()
+            .map(|es| es.enter_finish_only());
+        if self.casual_chat {
+            return self.generate(transcript).await;
+        }
+        let mut augmented = transcript.to_vec();
+        augmented.push(ChatMessage {
+            role: "user".into(),
+            content: "FINAL TURN: Only the `finish` tool is available now. Do not attempt any more bash, edit, or read calls ? call `finish` immediately with a concise summary of what you implemented and verified.".into(),
+        });
+        self.generate(&augmented).await
+    }
     async fn verify_before_finish(&self, answer: &str) -> Result<Option<String>> {
         if self.mode == meg_tui::Mode::Plan {
             return Ok(None);

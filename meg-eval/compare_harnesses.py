@@ -571,6 +571,7 @@ def _run_harness_meg(
     env["MEG_TUI_API_KEY"] = "bench-proxy-key"
     env["MEG_OFFLINE"] = "0"
     env["MEG_NO_PLANE"] = "1"
+    env["MEG_TIMEOUT_BUDGET_SECS"] = str(max(60, int(timeout_s)))
     return _run_with_tree_kill(cmd, cwd=ws, env=env, timeout_s=timeout_s)
 
 

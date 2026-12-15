@@ -267,6 +267,11 @@ pub trait LoopEngine: Send + Sync {
     async fn execute_tool(&self, tool: &str, args: &Value) -> anyhow::Result<String>;
     /// Generate the next model turn from the transcript.
     async fn generate(&self, transcript: &[ChatMessage]) -> anyhow::Result<String>;
+    /// Generate the final turn of a multi-step run (`step + 1 == max_steps`),
+    /// restricting native tools to `finish` when supported.
+    async fn generate_final_only(&self, transcript: &[ChatMessage]) -> anyhow::Result<String> {
+        self.generate(transcript).await
+    }
     /// Optional engine-owned verification gate invoked before accepting completion.
     /// Return `Ok(Some(feedback))` to withhold completion once (`MAX_WITHHOLDS = 1`).
     async fn verify_before_finish(&self, _answer: &str) -> anyhow::Result<Option<String>> {
@@ -446,7 +451,12 @@ pub async fn run_loop_with_config(
             inject_failed_attempts_ledger(&mut messages, goal_msg_idx, &dead_ends);
         }
         let transcript_chars: usize = messages.iter().map(|m| m.content.len()).sum();
-        let raw = engine.generate(&messages).await?;
+        let final_turn_only = config.max_steps >= 10 && step + 1 == config.max_steps;
+        let raw = if final_turn_only {
+            engine.generate_final_only(&messages).await?
+        } else {
+            engine.generate(&messages).await?
+        };
         let gen_ms = step_t0.elapsed().as_millis() as u64;
         if raw.trim().is_empty() {
             append_trace(
@@ -2108,6 +2118,46 @@ mod tests {
         );
         assert!(outcomes.iter().all(|o| !o.ok));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn final_turn_invokes_generate_final_only_only_on_last_step() {
+        struct FinalStepEngine {
+            normal_calls: AtomicUsize,
+            final_calls: AtomicUsize,
+        }
+        #[async_trait::async_trait]
+        impl LoopEngine for FinalStepEngine {
+            async fn execute_tool(&self, tool: &str, args: &Value) -> anyhow::Result<String> {
+                if tool == "finish" {
+                    return Ok(args["summary"].as_str().unwrap_or("").to_string());
+                }
+                Ok(format!("{tool} ok"))
+            }
+            async fn generate(&self, _transcript: &[ChatMessage]) -> anyhow::Result<String> {
+                let n = self.normal_calls.fetch_add(1, Ordering::SeqCst);
+                Ok(format!(r#"{{"tool":"read_file","args":{{"path":"f{n}.py"}}}}"#))
+            }
+            async fn generate_final_only(&self, _transcript: &[ChatMessage]) -> anyhow::Result<String> {
+                self.final_calls.fetch_add(1, Ordering::SeqCst);
+                Ok(r#"{"tool":"finish","args":{"summary":"wrapped up cleanly"}}"#.into())
+            }
+        }
+
+        let engine = FinalStepEngine {
+            normal_calls: AtomicUsize::new(0),
+            final_calls: AtomicUsize::new(0),
+        };
+        let cfg = LoopConfig {
+            max_steps: 10,
+            ..LoopConfig::default()
+        };
+        let (_outcomes, answer) = run_loop_with_config(&engine, "finish cleanly", &[], &cfg)
+            .await
+            .unwrap();
+        assert_eq!(engine.normal_calls.load(Ordering::SeqCst), 9);
+        assert_eq!(engine.final_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(answer.as_deref(), Some("wrapped up cleanly"));
     }
     #[tokio::test]
     async fn finish_hook_reprompts_once_when_deliverable_missing_then_approves() {

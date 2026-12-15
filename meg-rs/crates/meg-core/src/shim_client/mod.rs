@@ -145,7 +145,17 @@ pub struct ShimClient {
     pub base_retry_ms: u64,
     pub max_retry_delay_secs: u64,
     tools_rejected: AtomicBool,
+    finish_only: AtomicBool,
     api_key: Option<crate::providers::Secret>,
+}
+
+/// RAII guard that temporarily restricts `effective_tools()` to `finish` only.
+pub struct FinishOnlyGuard<'a>(&'a ShimClient);
+
+impl Drop for FinishOnlyGuard<'_> {
+    fn drop(&mut self) {
+        self.0.finish_only.store(false, Ordering::SeqCst);
+    }
 }
 
 
@@ -217,6 +227,7 @@ impl ShimClient {
             base_retry_ms: 1500,
             max_retry_delay_secs: 60,
             tools_rejected: AtomicBool::new(false),
+            finish_only: AtomicBool::new(false),
             api_key: std::env::var("MEG_TUI_API_KEY")
                 .ok()
                 .filter(|s| !s.is_empty())
@@ -250,6 +261,12 @@ impl ShimClient {
         true
     }
     /// Return base tools combined with any dynamically loaded deferred tools.
+    /// Restrict native tools to `finish` for the lifetime of the returned guard.
+    pub fn enter_finish_only(&self) -> FinishOnlyGuard<'_> {
+        self.finish_only.store(true, Ordering::SeqCst);
+        FinishOnlyGuard(self)
+    }
+
     pub fn effective_tools(&self) -> Vec<ToolSpec> {
         let mut combined = self.tools.clone();
         let dyn_tools = self.dynamic_tools.lock().unwrap();
@@ -257,6 +274,11 @@ impl ShimClient {
             if !combined.iter().any(|existing| existing.name == t.name) {
                 combined.push(t.clone());
             }
+        }
+        if self.finish_only.load(Ordering::SeqCst)
+            && combined.iter().any(|t| t.name == "finish")
+        {
+            combined.retain(|t| t.name == "finish");
         }
         combined
     }
