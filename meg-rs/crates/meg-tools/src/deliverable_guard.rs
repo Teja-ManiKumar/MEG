@@ -905,7 +905,14 @@ pub fn scan_anti_stub_and_false_zero(path: &std::path::Path, content: &str) -> V
         if trimmed == "except:" || trimmed.starts_with("except ") {
             if let Some(next_line) = lines.get(idx + 1) {
                 let next_trim = next_line.trim();
-                if next_trim == "pass" || next_trim == "return []" || next_trim == "return None" || next_trim == "return 0" {
+                let is_cleanup_pass = next_trim == "pass"
+                    && is_narrow_python_cleanup_except(&lines, idx, trimmed);
+                if !is_cleanup_pass
+                    && (next_trim == "pass"
+                        || next_trim == "return []"
+                        || next_trim == "return None"
+                        || next_trim == "return 0")
+                {
                     findings.push(format!(
                         "{name}:{line_no}: silent/false-zero Python except block (`{trimmed}` -> `{next_trim}`). [REMEDIATION FIX] Surface or handle the exception explicitly."
                     ));
@@ -914,6 +921,101 @@ pub fn scan_anti_stub_and_false_zero(path: &std::path::Path, content: &str) -> V
         }
     }
     findings
+}
+
+fn is_narrow_python_cleanup_except(
+    lines: &[&str],
+    except_idx: usize,
+    except_trimmed: &str,
+) -> bool {
+    // Only exempt narrow OS/resource cleanup exceptions, never bare `except:` or `except Exception`.
+    let header = except_trimmed
+        .split('#')
+        .next()
+        .unwrap_or(except_trimmed)
+        .trim();
+    let Some(rest) = header.strip_prefix("except ") else {
+        return false;
+    };
+    let Some(before_colon) = rest.strip_suffix(':') else {
+        return false;
+    };
+    let exc_spec = before_colon
+        .split(" as ")
+        .next()
+        .unwrap_or(before_colon)
+        .trim()
+        .trim_start_matches('(')
+        .trim_end_matches(')');
+    let exc_types: Vec<&str> = exc_spec
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if exc_types.is_empty()
+        || !exc_types.iter().all(|t| {
+            matches!(
+                *t,
+                "OSError"
+                    | "FileNotFoundError"
+                    | "PermissionError"
+                    | "IOError"
+                    | "FileExistsError"
+                    | "IsADirectoryError"
+                    | "NotADirectoryError"
+                    | "ProcessLookupError"
+            )
+        })
+    {
+        return false;
+    }
+
+    let except_indent = lines[except_idx]
+        .bytes()
+        .take_while(|b| *b == b' ' || *b == b'\t')
+        .count();
+    let mut try_idx = None;
+    let start = except_idx.saturating_sub(6);
+    for i in (start..except_idx).rev() {
+        let l = lines[i];
+        let t = l.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let indent = l
+            .bytes()
+            .take_while(|b| *b == b' ' || *b == b'\t')
+            .count();
+        if indent == except_indent && t == "try:" {
+            try_idx = Some(i);
+            break;
+        }
+        if indent <= except_indent {
+            return false;
+        }
+    }
+    let Some(try_line) = try_idx else {
+        return false;
+    };
+
+    let body_lines: Vec<&str> = lines[(try_line + 1)..except_idx]
+        .iter()
+        .map(|l| l.trim())
+        .filter(|t| !t.is_empty() && !t.starts_with('#'))
+        .collect();
+    if body_lines.is_empty() || body_lines.len() > 3 {
+        return false;
+    }
+    body_lines.iter().any(|t| {
+        t.contains(".unlink(")
+            || t.contains("os.unlink(")
+            || t.contains("os.remove(")
+            || t.contains("os.rmdir(")
+            || t.contains("rmtree(")
+            || t.contains(".close(")
+            || t.contains("os.close(")
+            || t.contains("fsync(")
+    })
 }
 
 fn normalize_stub_finding(finding: &str) -> &str {
@@ -1040,6 +1142,23 @@ mod p1_10_tests {
         assert_eq!(hot_hits.len(), 2, "{hot_hits:?}");
         assert!(lint_hot_frame_file(std::path::Path::new("setup.ts"), "const r = Math.random();").is_empty());
     }
+
+        #[test]
+        fn anti_stub_allows_narrow_python_cleanup_except_and_flags_broad_or_logic_swallows() {
+            let cleanup = "def compact(tmp):\n    try:\n        os.unlink(tmp)\n    except OSError:\n        pass\n";
+            assert!(
+                scan_anti_stub_and_false_zero(std::path::Path::new("store.py"), cleanup).is_empty(),
+                "narrow os.unlink OSError cleanup pass should not trigger ANTI_STUB_GATE"
+            );
+            let broad = "try:\n    os.unlink(tmp)\nexcept Exception:\n    pass\n";
+            assert!(!scan_anti_stub_and_false_zero(std::path::Path::new("store.py"), broad).is_empty());
+            let bare = "try:\n    os.unlink(tmp)\nexcept:\n    pass\n";
+            assert!(!scan_anti_stub_and_false_zero(std::path::Path::new("store.py"), bare).is_empty());
+            let logic = "try:\n    replay_wal(path)\nexcept OSError:\n    pass\n";
+            assert!(!scan_anti_stub_and_false_zero(std::path::Path::new("store.py"), logic).is_empty());
+            let false_zero = "try:\n    os.unlink(tmp)\nexcept OSError:\n    return None\n";
+            assert!(!scan_anti_stub_and_false_zero(std::path::Path::new("store.py"), false_zero).is_empty());
+        }
 
         #[test]
         fn diff_scoped_anti_stub_ignores_preexisting_upstream_todos_even_when_lines_shift() {

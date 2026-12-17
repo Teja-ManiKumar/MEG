@@ -570,6 +570,7 @@ pub fn str_replace(workspace: &Path, args: &Value) -> Result<String> {
         }
     };
 
+    ensure_edit_changed(path, &content, &updated)?;
     let hot_violations = crate::deliverable_guard::lint_hot_frame_file(&full, &updated);
     if !hot_violations.is_empty() {
         bail!("HOT_FRAME_LINTER_BLOCKED:\n{}", hot_violations.join("\n"));
@@ -590,9 +591,26 @@ pub fn str_replace(workspace: &Path, args: &Value) -> Result<String> {
     Ok(msg)
 }
 
+fn ensure_edit_changed(path: &str, before: &str, after: &str) -> Result<()> {
+    if before == after {
+        bail!(
+            "no changes made to {}: new_string produced identical content to the existing file (provide a distinct new_string)",
+            path
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ensure_edit_changed_rejects_noop_and_allows_real_diff() {
+        let err = ensure_edit_changed("store.py", "x = 1\n", "x = 1\n").unwrap_err();
+        assert!(err.to_string().contains("no changes made to store.py"), "{err}");
+        assert!(ensure_edit_changed("store.py", "x = 1\n", "x = 2\n").is_ok());
+    }
     use serde_json::json;
     use std::path::PathBuf;
 
